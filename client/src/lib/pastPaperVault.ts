@@ -6,7 +6,11 @@ export type PaperKind =
   | "paper"
   | "marking"
   | "performance"
-  | "topic";
+  | "topic"
+  | "topicindex"
+  | "exemplar"
+  | "briefing"
+  | "statistics";
 export type PaperStatus =
   | "saved"
   | "external"
@@ -29,6 +33,14 @@ export interface PaperDocument {
   authorProduced?: boolean;
   provenance?: string;
   provenanceEn?: string;
+  documentVariant?: string;
+  generatedReport?: boolean;
+  edition?: string;
+  localSaved?: boolean;
+  alternativeSavedId?: string;
+  alternativeNote?: string;
+  fallbackSavedId?: string;
+  fallbackNote?: string;
   extractedM2?: boolean;
   originalDownload?: boolean;
   retentionNotice?: string;

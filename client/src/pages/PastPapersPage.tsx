@@ -50,6 +50,13 @@ const kindNames: Record<PaperKind, [string, string]> = {
   marking: ["評卷參考／題解", "Marking / solutions"],
   performance: ["考生表現", "Candidate performance"],
   topic: ["課題試題集", "Topic collection"],
+  topicindex: [
+    "本站課題題目索引・非原試題集",
+    "Hub topic question index · not original collection",
+  ],
+  exemplar: ["官方考生作答示例", "Official candidate exemplar"],
+  briefing: ["官方考官簡介／表現評論", "Official examiner briefing"],
+  statistics: ["本站年度題目統計報告", "Hub annual statistics report"],
 };
 function statusGroup(doc: PaperDocument) {
   return doc.status === "saved"
@@ -60,6 +67,53 @@ function statusGroup(doc: PaperDocument) {
 }
 function documentLanguage(doc: PaperDocument) {
   return doc.sourceLanguage || doc.language;
+}
+type FileLanguage = "all" | ReturnType<typeof documentLanguage>;
+type KindFilter = "all" | "papers" | PaperKind;
+type StatusFilter = "saved" | "all" | "view" | "missing";
+type DocumentCard = { doc: PaperDocument; sources: PaperDocument[] };
+const questionKinds: PaperKind[] = ["paper1", "paper2", "paper"];
+const kindGroups: {
+  id: string;
+  names: [string, string];
+  kinds: PaperKind[];
+}[] = [
+  { id: "papers", names: ["試卷", "Question papers"], kinds: questionKinds },
+  { id: "marking", names: kindNames.marking, kinds: ["marking"] },
+  { id: "performance", names: kindNames.performance, kinds: ["performance"] },
+  {
+    id: "official",
+    names: [
+      "官方作答示例及考官評論",
+      "Official exemplars & examiner briefings",
+    ],
+    kinds: ["exemplar", "briefing"],
+  },
+  { id: "statistics", names: kindNames.statistics, kinds: ["statistics"] },
+  { id: "topic", names: kindNames.topic, kinds: ["topic"] },
+  { id: "topicindex", names: kindNames.topicindex, kinds: ["topicindex"] },
+];
+function savedDocumentCards(documents: PaperDocument[]): DocumentCard[] {
+  const cards = new Map<string, DocumentCard>();
+  for (const doc of documents) {
+    // Only authenticated file identity can merge downloads. Never infer identity
+    // from a title, filename, source language alias, or an edition label.
+    const identity = JSON.stringify([
+      doc.subject,
+      doc.year,
+      doc.kind,
+      documentLanguage(doc),
+      doc.sha256 ? ["sha256", doc.sha256] : ["record", doc.id],
+    ]);
+    const existing = cards.get(identity);
+    if (existing) {
+      existing.sources.push(doc);
+      if (!existing.doc.edition && doc.edition) existing.doc = doc;
+    } else {
+      cards.set(identity, { doc, sources: [doc] });
+    }
+  }
+  return Array.from(cards.values());
 }
 function scores(paper: AnalysisPaper, year: string) {
   const rows = data[paper]?.[year] || [];
@@ -227,10 +281,11 @@ export default function PastPapersPage() {
   const [error, setError] = useState("");
   const [unlocking, setUnlocking] = useState(false);
   const [subject, setSubject] = useState("compulsory");
-  const [fileLang, setFileLang] = useState("all");
+  const initialFileLang = useRef(lang);
+  const [fileLang, setFileLang] = useState<FileLanguage>(() => lang);
   const [year, setYear] = useState("all");
-  const [kind, setKind] = useState("all");
-  const [status, setStatus] = useState("all");
+  const [kind, setKind] = useState<KindFilter>("all");
+  const [status, setStatus] = useState<StatusFilter>("saved");
   const [search, setSearch] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
   const [preview, setPreview] = useState<{
@@ -354,14 +409,33 @@ export default function PastPapersPage() {
           doc.subject === subject &&
           (fileLang === "all" || documentLanguage(doc) === fileLang) &&
           (year === "all" || doc.year === year) &&
-          (kind === "all" || doc.kind === kind) &&
+          (kind === "all" ||
+            (kind === "papers"
+              ? questionKinds.includes(doc.kind)
+              : doc.kind === kind)) &&
           (status === "all" || statusGroup(doc) === status) &&
-          `${doc.year} ${doc.label} ${doc.topic || ""} ${kindNames[doc.kind]?.join(" ")} ${doc.filename || ""} ${doc.provenance || ""}`
+          `${doc.year} ${doc.label} ${doc.edition || ""} ${doc.topic || ""} ${kindNames[doc.kind]?.join(" ")} ${doc.filename || ""} ${doc.provenance || ""} ${doc.provenanceEn || ""} ${doc.sourceName || ""}`
             .toLowerCase()
             .includes(search.trim().toLowerCase())
       ),
     [catalog, subject, fileLang, year, kind, status, search]
   );
+  const visibleCards = useMemo(
+    () =>
+      status === "saved"
+        ? savedDocumentCards(filtered)
+        : filtered.map(doc => ({ doc, sources: [doc] })),
+    [filtered, status]
+  );
+  const savedSources = scoped.filter(doc => doc.status === "saved");
+  const savedPdfCount = savedDocumentCards(savedSources).length;
+  const resetFilters = () => {
+    setSearch("");
+    setFileLang(initialFileLang.current);
+    setYear("all");
+    setKind("all");
+    setStatus("saved");
+  };
   const years = Array.from(new Set(scoped.map(doc => doc.year))).sort(
     (a, b) =>
       (/^20\d\d$/.test(a) ? 0 : 1) - (/^20\d\d$/.test(b) ? 0 : 1) ||
@@ -373,25 +447,30 @@ export default function PastPapersPage() {
       ? text("中文版", "Chinese")
       : documentLanguage(doc) === "en"
         ? text("英文版", "English")
-        : text("共用來源・語言未核實", "Shared source · language unverified");
+        : text(
+            "共用／未能單一語言分類",
+            "Shared / no single-language classification"
+          );
   const stateLabel = (doc: PaperDocument) =>
     statusGroup(doc) === "saved"
       ? text("已保存 PDF", "PDF saved")
-      : statusGroup(doc) === "view"
-        ? doc.originalDownload
-          ? text("原站 PDF・未長期保存", "Source PDF · not retained")
-          : text("只可原站閱讀", "Source reading only")
-        : text("來源未提供／未能取得", "Not supplied / unavailable");
+      : doc.localSaved
+        ? text("原檔已保存・私人參考", "Saved privately · reference only")
+        : statusGroup(doc) === "view"
+          ? doc.originalDownload
+            ? text("原站 PDF・未長期保存", "Source PDF · not retained")
+            : text("只可原站閱讀", "Source reading only")
+          : text("來源未提供／未能取得", "Not supplied / unavailable");
   const provenance = (doc: PaperDocument) =>
     doc.authorProduced
       ? doc.kind === "performance"
         ? text(
-            "DSE Treasure 中文評價快照・非官方原版報告",
-            "DSE Treasure Chinese commentary snapshot · not an official original report"
+            `${doc.sourceName || "DSE Treasure"} 中文評價快照・非官方原版報告`,
+            `${doc.sourceName || "DSE Treasure"} Chinese commentary snapshot · not an official original report`
           )
         : text(
-            "DSE Treasure 自編題解・非官方評卷參考",
-            "DSE Treasure author-written solutions · not official marking"
+            `${doc.sourceName || "DSE Treasure"} 自編題解・非官方評卷參考`,
+            `${doc.sourceName || "DSE Treasure"} author-written solutions · not official marking`
           )
       : doc.provenance
         ? !zh && doc.provenanceEn
@@ -407,6 +486,28 @@ export default function PastPapersPage() {
               "原始來源文件；請核對封面及內容",
               "Original source document; check its cover and contents"
             );
+
+  const documentTitle = (doc: PaperDocument) => {
+    const title =
+      doc.kind === "topic"
+        ? doc.topic || doc.label
+        : doc.kind === "topicindex"
+          ? `${doc.topic || doc.label} · ${kindNames.topicindex[zh ? 0 : 1]}`
+          : doc.kind === "paper" && doc.subject === "compulsory"
+            ? text("P1 / P2 合併試題", "P1 / P2 combined paper")
+            : kindNames[doc.kind][zh ? 0 : 1];
+    return doc.edition ? `${title} · ${doc.edition}` : title;
+  };
+  const savedAlternative = (id?: string) =>
+    documents.find(doc => doc.id === id && doc.status === "saved");
+  const yearLabel = (value: string) =>
+    value === "TOPIC"
+      ? text("按課題練習", "Topic practice")
+      : value === "PP"
+        ? text("練習卷 PP", "Practice paper PP")
+        : value === "SP"
+          ? text("樣本卷 SP", "Sample paper SP")
+          : `${value} DSE`;
 
   if (!catalog)
     return (
@@ -547,26 +648,77 @@ export default function PastPapersPage() {
           {text("鎖定／登出", "Lock / sign out")}
         </Button>
       </header>
-      <div className="grid grid-cols-3 gap-3 mb-6">
-        {[
-          ["saved", text("已保存 PDF", "PDF saved")],
-          ["view", text("原站閱讀／PDF 入口", "Source reading / PDF links")],
+      <p className="text-xs text-muted-foreground mb-3">
+        {text(
+          "瀏覽方式 · 下列總數為目前科目的所有語言／年份；學生下載已合併相同 PDF。",
+          "Browse mode · Totals cover all languages / years for this subject; student downloads combine identical PDFs."
+        )}
+      </p>
+      <div
+        className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-6"
+        aria-label={text("瀏覽方式", "Browse mode")}
+      >
+        {(
           [
-            "missing",
-            text("來源未提供／未能取得", "Not supplied / unavailable"),
-          ],
-        ].map(([s, label]) => (
+            {
+              status: "saved",
+              label: text("學生下載", "Student downloads"),
+              count: savedPdfCount,
+              unit: text("份不同 PDF", "unique PDFs"),
+              detail: text(
+                `${savedSources.length} 筆已存來源紀錄`,
+                `${savedSources.length} saved source records`
+              ),
+            },
+            {
+              status: "all",
+              label: text("全部來源紀錄", "All source records"),
+              count: scoped.length,
+              unit: text("筆來源紀錄", "source records"),
+              detail: text(
+                "包含重複來源及未保存文件",
+                "Includes duplicates & unsaved files"
+              ),
+            },
+            {
+              status: "view",
+              label: text("原站／私人參考", "Source / private references"),
+              count: scoped.filter(doc => statusGroup(doc) === "view").length,
+              unit: text("筆來源紀錄", "source records"),
+              detail: text("並非本站學生下載", "Not hosted student downloads"),
+            },
+            {
+              status: "missing",
+              label: text("缺檔紀錄", "Missing records"),
+              count: scoped.filter(doc => statusGroup(doc) === "missing")
+                .length,
+              unit: text("筆來源紀錄", "source records"),
+              detail: text("未提供／未能取得", "Not supplied / unavailable"),
+            },
+          ] satisfies {
+            status: StatusFilter;
+            label: string;
+            count: number;
+            unit: string;
+            detail: string;
+          }[]
+        ).map(mode => (
           <button
-            key={s}
-            onClick={() => setStatus(status === s ? "all" : s)}
-            aria-pressed={status === s}
-            className={`text-left rounded-xl p-3 md:p-4 border transition-colors ${status === s ? "border-primary bg-primary/5" : "border-border/60 bg-card hover:bg-muted/40"}`}
+            type="button"
+            key={mode.status}
+            onClick={() => setStatus(mode.status)}
+            aria-pressed={status === mode.status}
+            className={`min-w-0 text-left rounded-xl p-3 md:p-4 border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 ${status === mode.status ? "border-primary bg-primary/5" : "border-border/60 bg-card hover:bg-muted/40"}`}
           >
+            <p className="text-sm font-semibold mb-2">{mode.label}</p>
             <div className="font-display font-bold text-2xl text-primary">
-              {scoped.filter(doc => statusGroup(doc) === s).length}
+              {mode.count}{" "}
+              <span className="text-[11px] font-sans font-normal text-muted-foreground">
+                {mode.unit}
+              </span>
             </div>
-            <p className="text-xs md:text-sm text-muted-foreground mt-1">
-              {label}
+            <p className="text-[11px] text-muted-foreground mt-1 leading-relaxed">
+              {mode.detail}
             </p>
           </button>
         ))}
@@ -582,11 +734,31 @@ export default function PastPapersPage() {
             onClick={() => {
               setSubject(s);
               setYear("all");
+              if (s === "m2" && (kind === "paper1" || kind === "paper2"))
+                setKind("papers");
             }}
+            aria-pressed={subject === s}
           >
             {label}
           </Button>
         ))}
+      </div>
+      <div className="flex flex-wrap items-center gap-2 mb-4">
+        <Button
+          size="sm"
+          variant={kind === "papers" ? "default" : "outline"}
+          aria-pressed={kind === "papers"}
+          onClick={() => setKind(kind === "papers" ? "all" : "papers")}
+        >
+          <FileText className="size-3.5" />
+          {text("只看試卷", "Papers only")}
+        </Button>
+        <p className="text-xs text-muted-foreground">
+          {text(
+            "按年份、文件語言選擇，再直接下載。",
+            "Choose a year and document language, then download directly."
+          )}
+        </p>
       </div>
       <div className="grid sm:grid-cols-2 lg:grid-cols-[1.5fr_1fr_1fr_1fr] gap-3 mb-5">
         <div className="relative">
@@ -604,23 +776,23 @@ export default function PastPapersPage() {
         </div>
         <select
           aria-label={text("文件語言", "Document language")}
-          className="h-10 rounded-md border border-input bg-background px-3 text-sm"
+          className="h-10 w-full min-w-0 rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           value={fileLang}
-          onChange={e => setFileLang(e.target.value)}
+          onChange={e => setFileLang(e.target.value as FileLanguage)}
         >
           <option value="all">{text("文件語言：全部", "Language: all")}</option>
           <option value="zh">{text("中文版文件", "Chinese documents")}</option>
           <option value="en">{text("英文版文件", "English documents")}</option>
           <option value="shared">
             {text(
-              "共用來源（語言未核實）",
-              "Shared source (unverified language)"
+              "共用／未能單一語言分類",
+              "Shared / no single-language classification"
             )}
           </option>
         </select>
         <select
           aria-label={text("年份", "Year")}
-          className="h-10 rounded-md border border-input bg-background px-3 text-sm"
+          className="h-10 w-full min-w-0 rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           value={year}
           onChange={e => setYear(e.target.value)}
         >
@@ -641,12 +813,15 @@ export default function PastPapersPage() {
         </select>
         <select
           aria-label={text("文件類型", "Document type")}
-          className="h-10 rounded-md border border-input bg-background px-3 text-sm"
+          className="h-10 w-full min-w-0 rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           value={kind}
-          onChange={e => setKind(e.target.value)}
+          onChange={e => setKind(e.target.value as KindFilter)}
         >
           <option value="all">
             {text("所有文件類型", "All document types")}
+          </option>
+          <option value="papers">
+            {text("只看試卷（P1 / P2 / M2）", "Papers only (P1 / P2 / M2)")}
           </option>
           {Object.entries(kindNames)
             .filter(([k]) =>
@@ -669,16 +844,11 @@ export default function PastPapersPage() {
           )}
         </p>
         <button
-          className="text-primary font-medium"
-          onClick={() => {
-            setSearch("");
-            setFileLang("all");
-            setYear("all");
-            setKind("all");
-            setStatus("all");
-          }}
+          type="button"
+          className="text-primary font-medium rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          onClick={resetFilters}
         >
-          {text("重設篩選", "Reset filters")}
+          {text("重設為學生下載", "Reset to student downloads")}
         </button>
       </div>
       {error && (
@@ -689,9 +859,21 @@ export default function PastPapersPage() {
           {error}
         </p>
       )}
-      <p className="text-sm text-muted-foreground mb-4">
-        {filtered.length} {text("項資料", "resources")} ·{" "}
-        {text("收集日期", "Collected")} {catalog.collectedAt}
+      <p
+        className="text-sm text-muted-foreground mb-4"
+        role="status"
+        aria-live="polite"
+      >
+        {status === "saved"
+          ? text(
+              `顯示 ${visibleCards.length} 份不同 PDF · 對應 ${filtered.length} 筆來源紀錄`,
+              `Showing ${visibleCards.length} unique PDFs · from ${filtered.length} source records`
+            )
+          : text(
+              `顯示 ${filtered.length} 筆來源紀錄（不合併來源）`,
+              `Showing ${filtered.length} source records (not combined)`
+            )}{" "}
+        · {text("收集日期", "Collected")} {catalog.collectedAt}
       </p>
       {!filtered.length && (
         <div className="rounded-xl border border-dashed p-10 text-center text-muted-foreground">
@@ -705,17 +887,22 @@ export default function PastPapersPage() {
       {filteredYears.map(y => (
         <section key={y} className="mb-8">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-3 mb-4">
-            <h2 className="font-display font-bold text-xl">
-              {y === "TOPIC"
-                ? text("按課題練習", "Topic practice")
-                : y === "PP"
-                  ? text("練習卷 PP", "Practice paper PP")
-                  : y === "SP"
-                    ? text("樣本卷 SP", "Sample paper SP")
-                    : `${y} DSE`}
-            </h2>
+            <div>
+              <h2 className="font-display font-bold text-xl">{yearLabel(y)}</h2>
+              <p className="text-xs text-muted-foreground mt-1">
+                {status === "saved"
+                  ? text(
+                      `${visibleCards.filter(card => card.doc.year === y).length} 份不同 PDF`,
+                      `${visibleCards.filter(card => card.doc.year === y).length} unique PDFs`
+                    )
+                  : text(
+                      `${filtered.filter(doc => doc.year === y).length} 筆來源紀錄`,
+                      `${filtered.filter(doc => doc.year === y).length} source records`
+                    )}
+              </p>
+            </div>
             {/^20\d\d$/.test(y) && (
-              <div className="flex gap-3">
+              <div className="flex flex-wrap gap-3">
                 {(subject === "m2" ? ["m2"] : ["paper1", "paper2"]).map(p => (
                   <Link
                     key={p}
@@ -730,127 +917,251 @@ export default function PastPapersPage() {
               </div>
             )}
           </div>
-          <div className="grid md:grid-cols-2 xl:grid-cols-3 gap-3">
-            {filtered
-              .filter(doc => doc.year === y)
-              .map(doc => (
-                <article
-                  key={doc.id}
-                  className="rounded-xl border border-border/60 bg-card p-4 flex flex-col hover:shadow-md hover:shadow-primary/5 transition-shadow"
-                >
-                  <div className="flex flex-wrap items-center gap-2 mb-3">
-                    <Badge variant="outline" className="text-[11px]">
-                      {languageLabel(doc)}
-                    </Badge>
-                    <Badge
-                      className={`text-[11px] border-0 ${statusGroup(doc) === "saved" ? "bg-emerald-50 text-emerald-800" : statusGroup(doc) === "view" ? "bg-amber-50 text-amber-800" : "bg-muted text-muted-foreground"}`}
-                    >
-                      {stateLabel(doc)}
-                    </Badge>
-                  </div>
-                  <h3 className="font-semibold text-base flex gap-2 items-start">
-                    <FileText className="size-4 text-primary shrink-0 mt-1" />
-                    {doc.kind === "topic"
-                      ? doc.topic || doc.label
-                      : doc.kind === "paper" && doc.subject === "compulsory"
-                        ? text("P1 / P2 合併試題", "P1 / P2 combined paper")
-                        : kindNames[doc.kind][zh ? 0 : 1]}
-                    {doc.extractedM2 && text("・M2 頁面節錄", " · M2 excerpt")}
+          {kindGroups.map(group => {
+            const cards = visibleCards
+              .filter(
+                card =>
+                  card.doc.year === y && group.kinds.includes(card.doc.kind)
+              )
+              .sort(
+                (a, b) =>
+                  group.kinds.indexOf(a.doc.kind) -
+                  group.kinds.indexOf(b.doc.kind)
+              );
+            if (!cards.length) return null;
+            return (
+              <section
+                key={group.id}
+                aria-labelledby={`${y}-${group.id}`}
+                className="mb-5"
+              >
+                <div className="flex flex-wrap items-baseline gap-2 mb-3">
+                  <h3
+                    id={`${y}-${group.id}`}
+                    className="text-sm font-semibold text-primary"
+                  >
+                    {group.id === "papers"
+                      ? text(
+                          subject === "m2" ? "M2 試卷" : "P1 / P2 試卷",
+                          subject === "m2"
+                            ? "M2 question papers"
+                            : "P1 / P2 question papers"
+                        )
+                      : group.names[zh ? 0 : 1]}
                   </h3>
-                  <p className="text-xs text-muted-foreground mt-2 leading-relaxed">
-                    {provenance(doc)}
-                  </p>
-                  {doc.sourceName && (
-                    <p className="text-[11px] font-medium text-primary mt-2">
-                      {doc.sourceName}
-                    </p>
-                  )}
-                  {doc.kind === "topic" && doc.filename && (
-                    <p className="text-[11px] text-muted-foreground mt-1 break-words">
-                      {doc.filename}
-                    </p>
-                  )}
-                  {doc.retentionNotice && (
-                    <p className="text-[11px] text-amber-800 mt-2">
-                      {doc.retentionNotice}
-                    </p>
-                  )}
-                  <p className="text-[11px] text-muted-foreground mt-2">
-                    {doc.status === "restricted"
-                      ? doc.retentionNotice
-                        ? text(
-                            "原檔限制學生使用或分發，本站不提供學生 PDF 下載。",
-                            "Source limits student access or distribution; no student PDF is hosted."
-                          )
-                        : text(
-                            "原站禁止下載；未繞過限制。",
-                            "Owner disables downloads; restrictions respected."
-                          )
-                      : doc.status === "external"
-                        ? doc.originalDownload
-                          ? text(
-                              "使用原站 PDF 入口；未納入本站長期存檔。",
-                              "Use the source PDF link; not archived here."
-                            )
-                          : text(
-                              "第三方服務可能要求登入或下載授權。",
-                              "Provider may require login or download authorisation."
-                            )
-                        : doc.status === "unavailable"
-                          ? text(
-                              "來源沒有可用檔案，或連結未能取得；請參閱原站。",
-                              "No usable file supplied or link could not be retrieved; check the source."
-                            )
-                          : doc.bytes
-                            ? `${(doc.bytes / 1048576).toFixed(1)} MB · PDF`
-                            : ""}
-                  </p>
-                  <div className="flex flex-wrap gap-2 mt-auto pt-4">
-                    {doc.status === "saved" && (
-                      <>
-                        <Button
-                          size="sm"
-                          disabled={Boolean(busy)}
-                          onClick={() => fileAction(doc, "download")}
-                        >
-                          {busy === doc.id ? (
-                            <Loader2 className="size-3.5 animate-spin" />
-                          ) : (
-                            <Download className="size-3.5" />
-                          )}
-                          {text("下載 PDF", "Download PDF")}
-                        </Button>
-                        <Button
-                          size="sm"
+                  <span className="text-xs text-muted-foreground">
+                    {cards.length}{" "}
+                    {status === "saved"
+                      ? text("份不同 PDF", "unique PDFs")
+                      : text("筆來源紀錄", "source records")}
+                  </span>
+                </div>
+                <div className="grid md:grid-cols-2 xl:grid-cols-3 gap-3">
+                  {cards.map(({ doc, sources }) => (
+                    <article
+                      key={doc.id}
+                      className="min-w-0 rounded-xl border border-border/60 bg-card p-4 flex flex-col hover:shadow-md hover:shadow-primary/5 transition-shadow"
+                    >
+                      <div className="flex flex-wrap items-center gap-2 mb-3">
+                        <Badge
                           variant="outline"
-                          disabled={Boolean(busy)}
-                          onClick={() => fileAction(doc, "preview")}
+                          className="max-w-full whitespace-normal text-left text-[11px]"
                         >
-                          {text("預覽＋表現", "Preview + data")}
-                        </Button>
-                      </>
-                    )}
-                    {safeUrl(
-                      doc.status === "unavailable" ? doc.source : doc.url
-                    ) && (
-                      <a
-                        href={safeUrl(
-                          doc.status === "unavailable" ? doc.source : doc.url
+                          {languageLabel(doc)}
+                        </Badge>
+                        <Badge
+                          className={`max-w-full whitespace-normal text-left text-[11px] border-0 ${statusGroup(doc) === "saved" ? "bg-emerald-50 text-emerald-800" : statusGroup(doc) === "view" ? "bg-amber-50 text-amber-800" : "bg-muted text-muted-foreground"}`}
+                        >
+                          {stateLabel(doc)}
+                        </Badge>
+                      </div>
+                      <h4 className="font-semibold text-base flex gap-2 items-start">
+                        <FileText className="size-4 text-primary shrink-0 mt-1" />
+                        <span className="min-w-0 break-words">
+                          {documentTitle(doc)}
+                          {doc.extractedM2 &&
+                            text("・M2 頁面節錄", " · M2 excerpt")}
+                        </span>
+                      </h4>
+                      <p className="text-xs text-muted-foreground mt-2 leading-relaxed break-words">
+                        {provenance(doc)}
+                      </p>
+                      {doc.sourceName && (
+                        <p className="text-[11px] font-medium text-primary mt-2 break-words">
+                          {doc.sourceName}
+                        </p>
+                      )}
+                      {sources.length > 1 && (
+                        <details className="text-[11px] text-muted-foreground mt-2">
+                          <summary className="cursor-pointer text-primary rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                            {text(
+                              `${sources.length} 筆來源紀錄 · 相同 PDF，只需下載一次`,
+                              `${sources.length} source records · identical PDF, one download`
+                            )}
+                          </summary>
+                          <ul className="space-y-2 mt-2 border-l border-border pl-3">
+                            {sources.map(source => (
+                              <li
+                                key={source.id}
+                                className="break-words leading-relaxed"
+                              >
+                                <p className="font-medium">
+                                  {source.sourceName || source.label}
+                                  {source.edition ? ` · ${source.edition}` : ""}
+                                </p>
+                                <p>{provenance(source)}</p>
+                                {source.retentionNotice && (
+                                  <p className="text-amber-800">
+                                    {source.retentionNotice}
+                                  </p>
+                                )}
+                                {safeUrl(source.url) && (
+                                  <a
+                                    href={safeUrl(source.url)}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-flex items-center gap-1 text-primary py-1"
+                                  >
+                                    {text("查看此來源", "View this source")}
+                                    <ExternalLink className="size-3" />
+                                  </a>
+                                )}
+                              </li>
+                            ))}
+                          </ul>
+                        </details>
+                      )}
+                      {doc.retentionNotice && (
+                        <p className="text-[11px] text-amber-800 mt-2 break-words">
+                          {doc.retentionNotice}
+                        </p>
+                      )}
+                      <p className="text-[11px] text-muted-foreground mt-2">
+                        {doc.status === "restricted"
+                          ? doc.retentionNotice
+                            ? text(
+                                "原檔限制學生使用或分發，本站不提供學生 PDF 下載。",
+                                "Source limits student access or distribution; no student PDF is hosted."
+                              )
+                            : text(
+                                "原站禁止下載；未繞過限制。",
+                                "Owner disables downloads; restrictions respected."
+                              )
+                          : doc.status === "external"
+                            ? doc.originalDownload
+                              ? text(
+                                  "使用原站 PDF 入口；未納入本站長期存檔。",
+                                  "Use the source PDF link; not archived here."
+                                )
+                              : text(
+                                  "第三方服務可能要求登入或下載授權。",
+                                  "Provider may require login or download authorisation."
+                                )
+                            : doc.status === "unavailable"
+                              ? text(
+                                  "來源沒有可用檔案，或連結未能取得；請參閱原站。",
+                                  "No usable file supplied or link could not be retrieved; check the source."
+                                )
+                              : doc.bytes
+                                ? `${(doc.bytes / 1048576).toFixed(1)} MB · PDF`
+                                : ""}
+                      </p>
+                      {(doc.alternativeSavedId || doc.fallbackSavedId) && (
+                        <p className="text-xs text-primary mt-3 leading-relaxed">
+                          {zh
+                            ? doc.alternativeNote || doc.fallbackNote
+                            : doc.alternativeSavedId
+                              ? "A saved same-year, same-language alternative is available. Its edition or coverage may differ from this source."
+                              : "A labelled exemplar, statistics report or topic index PDF is available; it is not the missing original document."}
+                        </p>
+                      )}
+                      <div className="flex flex-wrap gap-2 mt-auto pt-4">
+                        {doc.status === "saved" && (
+                          <>
+                            <Button
+                              size="sm"
+                              className="w-full h-10 text-sm"
+                              disabled={Boolean(busy)}
+                              onClick={() => fileAction(doc, "download")}
+                              aria-label={text(
+                                `下載 ${doc.year} ${documentTitle(doc)} ${languageLabel(doc)} PDF`,
+                                `Download ${doc.year} ${documentTitle(doc)} ${languageLabel(doc)} PDF`
+                              )}
+                            >
+                              {busy === doc.id ? (
+                                <Loader2 className="size-3.5 animate-spin" />
+                              ) : (
+                                <Download className="size-3.5" />
+                              )}
+                              {text("下載 PDF", "Download PDF")}
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              disabled={Boolean(busy)}
+                              onClick={() => fileAction(doc, "preview")}
+                              aria-label={text(
+                                `預覽 ${doc.year} ${documentTitle(doc)} 及題目數據`,
+                                `Preview ${doc.year} ${documentTitle(doc)} and question data`
+                              )}
+                            >
+                              {text("預覽＋數據", "Preview + data")}
+                            </Button>
+                          </>
                         )}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-primary py-2"
-                      >
-                        {doc.originalDownload
-                          ? text("原站 PDF", "Source PDF")
-                          : text("原站", "Source")}
-                        <ExternalLink className="size-3" />
-                      </a>
-                    )}
-                  </div>
-                </article>
-              ))}
-          </div>
+                        {doc.status !== "saved" &&
+                          (doc.alternativeSavedId || doc.fallbackSavedId) &&
+                          savedAlternative(
+                            doc.alternativeSavedId || doc.fallbackSavedId
+                          ) && (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              className="max-w-full h-auto min-h-8 whitespace-normal text-left py-2"
+                              disabled={Boolean(busy)}
+                              onClick={() => {
+                                const alternative = savedAlternative(
+                                  doc.alternativeSavedId || doc.fallbackSavedId
+                                );
+                                if (alternative)
+                                  void fileAction(alternative, "preview");
+                              }}
+                            >
+                              <FileText className="size-3.5" />
+                              {doc.alternativeSavedId
+                                ? text(
+                                    "開啟已存替代 PDF",
+                                    "Open saved alternative PDF"
+                                  )
+                                : text("開啟補充 PDF", "Open fallback PDF")}
+                            </Button>
+                          )}
+                        {safeUrl(
+                          doc.status === "unavailable" ? doc.source : doc.url
+                        ) && (
+                          <a
+                            href={safeUrl(
+                              doc.status === "unavailable"
+                                ? doc.source
+                                : doc.url
+                            )}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-primary py-2"
+                          >
+                            {doc.originalDownload
+                              ? text("原站 PDF", "Source PDF")
+                              : text("原站", "Source")}
+                            <ExternalLink className="size-3" />
+                          </a>
+                        )}
+                      </div>
+                    </article>
+                  ))}
+                </div>
+              </section>
+            );
+          })}
           {year !== "all" && /^20\d\d$/.test(y) && (
             <div className="mt-4">
               <PerformancePanel year={y} subject={subject} />
@@ -874,15 +1185,10 @@ export default function PastPapersPage() {
           }
         }}
       >
-        <DialogContent className="sm:max-w-[1200px] w-[calc(100%-2rem)] max-h-[90vh] overflow-y-auto">
+        <DialogContent className="sm:max-w-[1200px] w-[calc(100%_-_2rem)] max-h-[90vh] overflow-y-auto">
           <DialogTitle>
-            {preview?.doc.year} ·{" "}
-            {preview &&
-              (preview.doc.kind === "paper" &&
-              preview.doc.subject === "compulsory"
-                ? text("P1 / P2 合併試題", "P1 / P2 combined paper")
-                : kindNames[preview.doc.kind][zh ? 0 : 1])}{" "}
-            · {preview && languageLabel(preview.doc)}
+            {preview?.doc.year} · {preview && documentTitle(preview.doc)} ·{" "}
+            {preview && languageLabel(preview.doc)}
             {preview?.doc.extractedM2 && text("・M2 頁面節錄", " · M2 excerpt")}
           </DialogTitle>
           {preview && (
@@ -923,6 +1229,29 @@ export default function PastPapersPage() {
                 </p>
               </div>
               <div>
+                <p className="text-xs text-muted-foreground mb-3 leading-relaxed">
+                  {provenance(preview.doc)}
+                </p>
+                {preview.doc.kind === "topicindex" && (
+                  <div className="rounded-xl bg-primary/5 p-4 mb-3 text-sm leading-relaxed">
+                    <p>
+                      {text(
+                        "此 PDF 已列出歷年真實題號及得分率，請配合年度原試卷練習；不是原站課題試題集全文。",
+                        "This PDF lists actual yearly question IDs and rates. Use the corresponding original yearly papers; it is not the source collection’s full question text."
+                      )}
+                    </p>
+                    <Link
+                      href="/topics"
+                      className="inline-flex items-center gap-1 text-primary font-semibold mt-2"
+                    >
+                      {text(
+                        "查看公開課題分析及趨勢",
+                        "Explore public topic analysis & trends"
+                      )}
+                      <ArrowRight className="size-4" />
+                    </Link>
+                  </div>
+                )}
                 <PerformancePanel
                   key={preview.doc.id}
                   year={preview.doc.year}

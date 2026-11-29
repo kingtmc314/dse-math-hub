@@ -5,11 +5,11 @@ from pathlib import Path
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 WORK=Path('/home/ubuntu/dse-past-papers')
-LABELS={'paper1':'卷一試題','paper2':'卷二試題','paper':'試題 PDF／合併試卷','marking':'評卷參考／題解','performance':'考生表現','topic':'課題試題集'}
+LABELS={'paper1':'卷一試題','paper2':'卷二試題','paper':'試題 PDF／合併試卷','marking':'評卷參考／題解','performance':'考生表現','topic':'課題試題集','topicindex':'本站課題題目索引（非原試題集）','exemplar':'官方考生作答示例','briefing':'官方考官簡介／表現評論','statistics':'本站年度題目統計報告'}
 STATUS={'saved':'已保存','restricted':'只可原站閱讀','external':'只可原站閱讀','article':'只可原站閱讀','unavailable':'來源未提供／未能取得'}
-def state(r):return '原站 PDF（未長期保存）' if r.get('originalDownload') else STATUS[r['status']]
+def state(r):return '已保存私人參考（限制學生分發）' if r.get('localSaved') and r['status']!='saved' else '原站 PDF（未長期保存）' if r.get('originalDownload') else STATUS[r['status']]
 
-LANG={'zh':'中文','en':'英文','shared':'共用來源（文件語言未核實）'}
+LANG={'zh':'中文','en':'英文','shared':'共用／未能單一語言分類'}
 # Only explicitly public, scalar metadata is portable. Private acquisition evidence,
 # local paths, raw metadata, cookies, headers and future internal fields stay local.
 PUBLIC_FIELDS={
@@ -18,6 +18,9 @@ PUBLIC_FIELDS={
     'bytes','mime','status','authorProduced','articleUrl','topic','originalDownload',
     'originalFileUrl','retentionNotice','verification','resourceId','mixedM1M2',
     'provenanceEn','extractedM2','sourceYear',
+    'documentVariant','edition','generatedReport','localSaved','alternativeSavedId',
+    'alternativeNote','fallbackSavedId','fallbackNote','recovered',
+    'partialDocument',
 }
 URL_FIELDS={'url','source','articleUrl','originalFileUrl'}
 SENSITIVE_KEY=re.compile(r'password|passwd|credential|secret|token|cookie|authorization|session|signature|api.?key|access.?key|private.?key|auth|^key$',re.I)
@@ -105,16 +108,38 @@ def normalise():
     originals=json.loads((WORK/'inventory.json').read_text())
     extra=WORK/'supplemental-saved.json'
     records=originals+(json.loads(extra.read_text()) if extra.exists() else [])
+    audit_path=WORK/'source/remaining-language-audit.json'
+    if audit_path.exists():
+        corrections={a['sha256']:a for a in json.loads(audit_path.read_text())['records'] if a.get('confidence')=='verified' and a.get('suggestedLanguage') in ['zh','en','shared']}
+        records=[dict(r,sourceLanguage=corrections[r['sha256']]['suggestedLanguage'],note=' '.join([r.get('note',''),'PDF 內容／OCR 再核實實際語言：'+corrections[r['sha256']].get('evidence','')])) if r.get('sha256') in corrections else r for r in records]
+    verified_hash_languages=collections.defaultdict(set)
+    for raw in records:
+        if raw.get('sha256') and actual_language(raw) in ['zh','en']:
+            verified_hash_languages[raw['sha256']].add(actual_language(raw))
     docs={}
     for raw in records:
         # Pure M1 remains in the source audit but is outside this maths library.
         if raw['subject']=='m1':continue
         r=dict(raw)
         actual=actual_language(r)
+        known=verified_hash_languages.get(r.get('sha256'),set())
+        if actual=='shared' and len(known)==1:
+            actual=next(iter(known))
+            r['note']=' '.join([r.get('note',''),'相同 SHA256 PDF 已在另一來源核實實際語言；分類沿用相同檔案的核實結果。'])
         r['sourceName']=source_name(r)
         r['sourceClaimedLanguage']=r.get('sourceClaimedLanguage',r['language'])
         r['sourceLanguage']=actual
         r['language']=actual if actual in ['zh','en'] else 'en'
+        if r.get('sha256')=='76e2499534952c7452193a6d609fec2d309089baaaf485bc88f392eda9cb3ee1':
+            r['kind']='paper'
+            r['documentVariant']='combinedQuestionPaper'
+            r['provenance']='中文 P1／P2 合併練習卷（39 頁）；不是獨立卷一或卷二。'
+            r['provenanceEn']='Chinese combined P1/P2 practice paper (39 pages), not a standalone P1 or P2.'
+            if r.get('sourceName')=='DSEPaper HK':r['metadata']={'name':f'DSE-PP-Compulsory-P1-P2-combined-ZH-dsepaper-{r["resourceId"]}.pdf'}
+        if r.get('sha256')=='f4cc82217225c3567d4ea75656ae58e14fbb8fdc321c37365e0b92906afe9884':
+            r['documentVariant']='singlePagePerformanceOverview'
+            r['provenance']='練習卷考生表現概覽及改善建議（單頁；含必修、M1／M2 簡介）；不含文中提及附件得分率，不是完整科目報告。'
+            r['provenanceEn']='One-page practice-paper performance overview and improvement advice covering Compulsory and M1/M2; the referenced performance-table attachment is not included. Not a full subject report.'
         key=(r['subject'],actual,r['year'],r['kind'],r['url'])
         # API resources may share a listing/endpoint URL; retain their identity.
         if r.get('resourceId') is not None:key+=(r['resourceId'],)
@@ -128,6 +153,7 @@ def normalise():
                     for block in iter(lambda:f.read(1024*1024),b''):digest.update(block)
                 r['sha256']=digest.hexdigest()
             name=r.get('metadata',{}).get('name') or r.get('filename') or f"DSE-{r['year']}-{r['subject']}-{r['kind']}-{actual}.pdf"
+            if actual!='shared':name=name.replace('SHARED',actual.upper())
             r['filename']=re.sub(r'[\\/:*?"<>|\r\n]','_',name)
         if r.get('authorProduced'):
             if r['kind']=='performance' and r['sourceName']=='DSE Treasure':
@@ -142,8 +168,32 @@ def normalise():
         if key not in docs or r['status']=='saved':docs[key]=r
     result=list(docs.values())
     # Only distributable supplementary PDFs can replace unavailable source slots.
-    saved_slots={(r['subject'],r['sourceLanguage'],r['year'],r['kind']) for r in result if student_pdf(r)}
+    saved_slots={(r['subject'],r['sourceLanguage'],r['year'],r['kind']) for r in result if student_pdf(r) and not r.get('partialDocument')}
     result=[r for r in result if not (r['status']=='unavailable' and (r['subject'],r['sourceLanguage'],r['year'],r['kind']) in saved_slots)]
+    # Existing private originals were already saved; they are not download failures.
+    for r in result:
+        if r['status']!='saved' and r.get('path') and Path(r['path']).exists():
+            r['localSaved']=True
+    available=[r for r in result if student_pdf(r)]
+    for r in result:
+        if student_pdf(r):continue
+        alternatives=[a for a in available if a['subject']==r['subject'] and a['sourceLanguage']==r['sourceLanguage'] and a['year']==r['year'] and a['kind']==r['kind']]
+        alternatives.sort(key=lambda a:(bool(a.get('authorProduced')),bool(a.get('generatedReport')),a.get('sourceName')!='DSEPaper HK',-a.get('pages',0)))
+        if alternatives:
+            r['alternativeSavedId']=alternatives[0]['id']
+            r['alternativeNote']='同年、同科目及同語言的同類 PDF 已保存；來源版本或涵蓋卷別可能不同，不表示已取得本原站檔案。'
+        elif r['kind']=='topic':
+            indices=[a for a in available if a['subject']==r['subject'] and a['sourceLanguage']==r['sourceLanguage'] and a['kind']=='topicindex' and a.get('topic')==r.get('topic')]
+            if indices:
+                r['fallbackSavedId']=indices[0]['id']
+                r['fallbackNote']='原站課題試題集仍未取得；另存同課題真實題號及得分率索引 PDF，需配合年度試卷使用，不含原站試題集全文。'
+        elif r['year']=='2026' and r['sourceLanguage'] in ['zh','en']:
+            fallback_kinds=['statistics','exemplar','briefing'] if r['kind']=='performance' else ['exemplar'] if r['kind'] in ['paper1','paper'] else []
+            fallbacks=[a for a in available if a['subject']==r['subject'] and a['sourceLanguage']==r['sourceLanguage'] and a['year']==r['year'] and a['kind'] in fallback_kinds]
+            fallbacks.sort(key=lambda a:(fallback_kinds.index(a['kind']),a.get('edition','')!='Level 5'))
+            if fallbacks:
+                r['fallbackSavedId']=fallbacks[0]['id']
+                r['fallbackNote']='已另存清楚標示的考生作答示例／本站統計 PDF 作補充；不是缺失的空白試卷或完整官方報告。'
     result.sort(key=lambda r:(r['subject'],r['sourceLanguage'],r['year'],r['kind'],r.get('filename','')))
     # The internal manifest intentionally retains local paths for the private vault.
     (WORK/'library-manifest.json').write_text(json.dumps({'collectedAt':'2026-11-29','documents':result},ensure_ascii=False,indent=2)+'\n')
@@ -157,7 +207,8 @@ def export(records,docs):
     with (out/'DSE-Maths-resource-list.csv').open('w',encoding='utf-8-sig',newline='') as f:
         w=csv.writer(f);w.writerow(fields)
         for r in public_docs:
-            w.writerow([state(r),'必修' if r['subject']=='compulsory' else 'M2',LANG[r['sourceLanguage']],r['year'],LABELS[r['kind']],r.get('filename') or r.get('label',''),r.get('provenance',''),r.get('note',''),r['url'],r['source'],r.get('sha256','')])
+            reason=' '.join(filter(None,[r.get('note',''),r.get('alternativeNote',''),r.get('fallbackNote','')]))
+            w.writerow([state(r),'必修' if r['subject']=='compulsory' else 'M2',LANG[r['sourceLanguage']],r['year'],LABELS[r['kind']],r.get('filename') or r.get('label',''),r.get('provenance',''),reason,r['url'],r['source'],r.get('sha256','')])
     with (out/'DSE-Maths-source-audit.csv').open('w',encoding='utf-8-sig',newline='') as f:
         w=csv.writer(f);w.writerow(['來源列 ID','sourceName','科目','sourceClaimedLanguage','實際文件語言','年份','類型','取得狀態','原因','原始連結'])
         for raw in records:
@@ -175,16 +226,19 @@ def export(records,docs):
     original_unique={r['sha256'].lower() for members in archive_groups.values() for r,_ in members if not r.get('authorProduced')}
     snapshot_unique={r['sha256'].lower() for members in archive_groups.values() for r,_ in members if r.get('authorProduced') and r['kind']=='performance'}
     excerpt_unique={r['sha256'].lower() for members in archive_groups.values() for r,_ in members if r.get('extractedM2')}
-    source_original_unique=archive_unique-snapshot_unique-excerpt_unique
+    generated_unique={r['sha256'].lower() for members in archive_groups.values() for r,_ in members if r.get('generatedReport')}
+    source_original_unique=archive_unique-snapshot_unique-excerpt_unique-generated_unique
     raw_treasure_count=sum(source_name(r)=='DSE Treasure' for r in records)
     raw_inventory_count=len(json.loads((WORK/'inventory.json').read_text()))
     supplemental_count=len(records)-raw_inventory_count
     source_counts=collections.Counter(source_name(r) for r in records)
     intro=f'''# DSE 數學資料庫文件清單
 
-已整理 {len(docs)} 項資源：已保存 {counts['已保存']} 項、只可原站閱讀 {counts['只可原站閱讀']} 項、原站 PDF 入口 {counts['原站 PDF（未長期保存）']} 項、來源未提供／未能取得 {counts['來源未提供／未能取得']} 項。已保存項目按 SHA256 對應 {len(unique)} 份不重複 PDF，全部收入相應學生壓縮包：原站 PDF {len(source_original_unique)} 份、中文文章快照 {len(snapshot_unique)} 份、M2 頁面節錄 {len(excerpt_unique)} 份。原站 PDF 亦可能是第三方作者題解，不代表全屬官方文件。收集日期：2026-11-29。
+已整理 {len(docs)} 項資源：學生庫已保存 {counts['已保存']} 項、已保存私人參考 {counts['已保存私人參考（限制學生分發）']} 項、只可原站閱讀 {counts['只可原站閱讀']} 項、原站 PDF 入口 {counts['原站 PDF（未長期保存）']} 項、來源未提供／未能取得 {counts['來源未提供／未能取得']} 項。學生庫已保存項目按 SHA256 對應 {len(unique)} 份不重複 PDF：原站 PDF {len(source_original_unique)} 份、中文文章快照 {len(snapshot_unique)} 份、M2 頁面節錄 {len(excerpt_unique)} 份、本站統計／課題索引 {len(generated_unique)} 份。原站 PDF 包括試卷、考生示例及考官簡介，亦可能是第三方作者題解，不代表全屬空白試卷或官方完整報告。收集日期：2026-11-29。
 
-「已保存」包含允許下載的原始 PDF，亦包含已明確標示的 DSE Treasure 中文考生表現／評價文章 PDF 快照。文章快照是第三方文章保存版本，不是考評局（HKEAA）官方原版報告，也不是英文翻譯。原站自編題解屬第三方作者作品，不是官方評卷參考；考生示例可能已包含考生作答。DSEPP 另有下載後 24 小時內刪除的原站聲明；其資料只保留原站 PDF 入口，未作長期保存。
+「已保存」包含本次正常取得並補存的原始 PDF，亦包含已明確標示的 DSE Treasure 中文考生表現／評價文章 PDF 快照。文章快照是第三方文章保存版本，不是考評局（HKEAA）官方原版報告，也不是英文翻譯。官方考生示例含實際考生作答，不是空白卷；考官簡介 PDF 不是完整原版考試報告；本站統計報告由現有題目資料產生，不冒充官方報告。原站自編題解屬第三方作者作品，不是官方評卷參考。DSEPP 有下載後 24 小時內刪除的原站聲明；本次已按補存要求取得其公開原檔，保留來源說明，不宣稱獲官方再發行授權。
+
+本站課題題目索引按現有已同步的課題矩陣及題目得分率產生，列出真實年份、題號及表現，需配合年度試卷使用。它不含原站課題試題集全文，不算取回被鎖定的原試題集，並與原站試題集分開列示。
 
 DSEPaper HK 補充來源使用獲授權帳戶登入後的正常 API 下載流程，不繞過原站權限；實際文件語言以 PDF 文字抽取或 OCR 核實，不單憑列表語言、檔名或下載入口推定。尚未核實的文件維持「共用來源」，不冒稱中文、英文或雙語版。登入憑證、私人取得證據與本機路徑不會收入可攜式匯出清單或學生壓縮包。
 
@@ -206,7 +260,7 @@ DSEPaper 首頁展示考評局的侵權警示，並說明公眾上載作品會�
     for (s,lang),members in archive_groups.items():
         intro+=f"- {'必修' if s=='compulsory' else 'M2'} · {LANG[lang]}：{len(members)} 份不重複 PDF。\n"
     lines=[intro]
-    for category in ['已保存','只可原站閱讀','原站 PDF（未長期保存）','來源未提供／未能取得']:
+    for category in ['已保存','已保存私人參考（限制學生分發）','只可原站閱讀','原站 PDF（未長期保存）','來源未提供／未能取得']:
         lines.append(f'## {category}\n')
         for s in ['compulsory','m2']:
             for lang in ['zh','en','shared']:

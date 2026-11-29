@@ -6,7 +6,7 @@ import collections,concurrent.futures as cf, hashlib, json, os,re, shutil,subpro
 from pathlib import Path
 from collect_dsepaper import language
 WORK=Path('/home/ubuntu/dse-past-papers')
-RESTRICT=re.compile(r'students\s+be\s+given\s+access|should\s+not\s+be\s+given\s+to\s+students|teachers\s+and\s+markers\s+only|marker.{0,10}use\s+only|must\s+not\s+be\s+copied',re.I)
+RESTRICT=re.compile(r'students\s+be\s+given\s+access|should\s+not\s+be\s+given\s+to\s+students|teachers\s+and\s+markers\s+only|for\s+teachers[’\']?\s+use\s+only|should\s+it\s+be\s+given\s+to\s+students|marker.{0,10}use\s+only|must\s+not\s+be\s+copied',re.I)
 
 def ocr_page(path,page):
     target=path.with_suffix(f'.page{page}.txt')

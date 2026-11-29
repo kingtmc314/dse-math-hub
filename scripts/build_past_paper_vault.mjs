@@ -116,7 +116,30 @@ for (const doc of catalogue.documents) {
   delete doc.evidencePath;
   delete doc.privateCopyPath;
 }
-const { encrypted, iv } = encrypt(Buffer.from(JSON.stringify(catalogue)));
+// The portable allowlisted catalogue, not private acquisition rows, is served.
+const portable = JSON.parse(
+  fs.readFileSync(
+    path.join(work, "deliverables/DSE-Maths-library-manifest.json"),
+    "utf8"
+  )
+);
+const encryptedAssets = new Map(catalogue.documents.map(doc => [doc.id, doc]));
+if (portable.documents.length !== catalogue.documents.length)
+  throw new Error("Regenerate portable manifest before building the vault.");
+for (const doc of portable.documents) {
+  const internal = encryptedAssets.get(doc.id);
+  if (
+    !internal ||
+    internal.status !== doc.status ||
+    internal.sha256 !== doc.sha256
+  )
+    throw new Error("Portable manifest is stale; regenerate it first.");
+  if (doc.status === "saved") {
+    doc.encryptedUrl = internal.encryptedUrl;
+    doc.iv = internal.iv;
+  }
+}
+const { encrypted, iv } = encrypt(Buffer.from(JSON.stringify(portable)));
 const target = path.join(encryptedDir, `catalogue-${Date.now()}.bin`);
 fs.writeFileSync(target, encrypted);
 const [catalogUrl] = upload([target]);
@@ -131,7 +154,9 @@ fs.writeFileSync(
 fs.writeFileSync(statePath, JSON.stringify(state, null, 2) + "\n");
 key.fill(0);
 const activeFiles = new Set(
-  catalogue.documents.filter(doc => doc.status === "saved").map(doc => doc.sha256)
+  catalogue.documents
+    .filter(doc => doc.status === "saved")
+    .map(doc => doc.sha256)
 );
 console.log(
   `Vault ready: ${catalogue.documents.length} catalogue entries; ${activeFiles.size} active encrypted PDFs. No password or key written.`

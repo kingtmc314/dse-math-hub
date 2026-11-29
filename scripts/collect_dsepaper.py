@@ -2,7 +2,7 @@
 """Authenticated, bounded collection from dsepaper.hk's ordinary download API.
 Runtime credentials only. Pure M1 and ambiguous M1/M2 year dumps are excluded.
 """
-import concurrent.futures as cf, hashlib, json, os, re, subprocess, tempfile
+import concurrent.futures as cf, hashlib, json, os, re, subprocess, tempfile,unicodedata
 from pathlib import Path
 import requests
 from pypdf import PdfReader
@@ -28,6 +28,7 @@ def choose(x):
 
 
 def language(text):
+    text=unicodedata.normalize('NFKC',text)
     compact=re.sub(r'\s+','',text).lower()
     if re.search(r'thispapermustbeansweredinenglish|englishversion|answered?inenglish',compact):return 'en'
     if re.search(r'本試卷.*?(?:用中文|以中文|中文作答)|中文版|中國語文',compact):return 'zh'
