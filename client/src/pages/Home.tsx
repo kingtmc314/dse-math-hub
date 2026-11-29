@@ -143,6 +143,15 @@ export default function Home() {
       </section>
 
       {/* Quick Stats */}
+      <section className="container pb-12">
+        <Link href="/past-papers" className="flex flex-wrap items-center justify-between gap-5 rounded-2xl border border-primary/20 bg-primary/5 p-6 md:p-8 hover:bg-primary/10 transition-colors">
+          <div className="flex gap-4 items-center">
+            <div className="rounded-xl bg-card p-3 text-primary"><FileText className="size-7" /></div>
+            <div><p className="font-display font-bold text-xl">Past Paper {lang === "zh" ? "試題庫" : "Library"}</p><p className="text-sm text-muted-foreground mt-1">{lang === "zh" ? "中英文試題 PDF、評卷參考及考生表現；登入後直接下載。" : "Chinese & English paper PDFs, marking references and performance. Sign in once to download."}</p></div>
+          </div>
+          <span className="flex items-center gap-2 text-primary font-semibold text-sm">{lang === "zh" ? "進入試題庫" : "Open the library"}<ArrowRight className="size-4" /></span>
+        </Link>
+      </section>
       <section className="py-12 bg-muted/30 border-y border-border/40">
         <div className="container">
           <div className="grid grid-cols-2 md:grid-cols-4 gap-6 text-center">

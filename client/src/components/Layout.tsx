@@ -96,6 +96,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
     { path: "/", label: t("nav.home") },
     { path: "/compulsory", label: lang === "zh" ? "必修部分" : "Compulsory" },
     { path: "/m2-hub", label: lang === "zh" ? "數學延伸 M2" : "M2 Extended" },
+    { path: "/past-papers", label: lang === "zh" ? "Past Paper 試題庫" : "Past Paper Library" },
   ];
 
   const isActive = (path: string) => {

@@ -18,6 +18,7 @@ import MCAnswerTablePage from "./pages/MCAnswerTablePage";
 import CompulsoryHubPage from "./pages/CompulsoryHubPage";
 import M2HubPage from "./pages/M2HubPage";
 import Layout from "./components/Layout";
+import PastPapersPage from "./pages/PastPapersPage";
 
 // Detect base path from Vite's import.meta.env.BASE_URL
 const base = import.meta.env.BASE_URL?.replace(/\/$/, "") || "";
@@ -27,6 +28,7 @@ function AppRouter() {
     <Switch>
       <Route path="/" component={Home} />
       <Route path="/compulsory" component={CompulsoryHubPage} />
+      <Route path="/past-papers" component={PastPapersPage} />
       <Route path="/m2-hub" component={M2HubPage} />
       <Route path="/paper1" component={Paper1Page} />
       <Route path="/paper1/:year" component={Paper1Page} />

@@ -203,7 +203,19 @@ function vitePluginStorageProxy(): Plugin {
   };
 }
 
-const plugins = [react(), tailwindcss(), jsxLocPlugin(), vitePluginManusRuntime(), vitePluginManusDebugCollector(), vitePluginStorageProxy()];
+function githubPagesSpaFallback(): Plugin {
+  return {
+    name: "github-pages-spa-fallback",
+    closeBundle() {
+      if (!process.env.GITHUB_PAGES) return;
+      const output = path.resolve(PROJECT_ROOT, "dist/public");
+      const index = path.join(output, "index.html");
+      if (fs.existsSync(index)) fs.copyFileSync(index, path.join(output, "404.html"));
+    },
+  };
+}
+
+const plugins = [react(), tailwindcss(), jsxLocPlugin(), vitePluginManusRuntime(), vitePluginManusDebugCollector(), vitePluginStorageProxy(), githubPagesSpaFallback()];
 
 export default defineConfig({
   base: process.env.GITHUB_PAGES ? '/dse-math-hub/' : '/',

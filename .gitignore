@@ -112,3 +112,7 @@ temp/
 client/public/__manus__/version.json
 .project-config.json
 .github/workflows/
+
+# Local Python acquisition caches
+__pycache__/
+*.pyc
