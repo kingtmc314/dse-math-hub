@@ -1,6 +1,6 @@
 # Supabase 資料契約
 
-本變更只提供 SQL migration、Python 標準庫匯入／匯出及本機測試。尚未建立專案、套用 migration、連接 Supabase、提交 Git 或部署；須由主要代理取得組織／費用確認後處理。既有 Google Sheets 同步腳本及 trigger 完全不變。
+已於 2026-12-07 在指定既有 Maths Hub 專案 ref `mwhppdxrfekyazcliqcc`（`https://mwhppdxrfekyazcliqcc.supabase.co`，region `ap-northeast-2`）套用五表 RLS migration 及私人 seed。真實公開 API 已核對完整統計快照、1,776 題目原始列及 451 密文資產；私人目錄讀取、公開金鑰寫入／RPC 均被拒絕。Vercel 已實際連接並完成下載與桌面／手機測試。持續 Sheets → Supabase 同步尚待安全設定卡的專用服務端金鑰；完整狀態見 `docs/GITHUB_VERCEL_SUPABASE.md`。以下是匯入工具及資料格式契約，範例不是再次套用 DDL 或匯入的指令。
 
 ## 資料表與存取權
 
@@ -108,4 +108,4 @@ python3 scripts/import_supabase_data.py
 
 ## 測試範圍
 
-Python tests 使用真實統計檔／sanitized catalogue 進行完整 row 對照與原始 byte hash、保密欄位拒絕、asset URL／完成旗標、檔案權限、SQL 靜態 RLS／RPC 契約、mock HTTP 重試及 upsert 次序測試。環境沒有 PostgreSQL／psql，且本任務禁止外部連線；沒有安裝工具或聲稱已完成真實資料庫 execution test。主要代理套用 migration 後須再測 service RPC 成功、anon SELECT 成功、anon/authenticated write 和 resource SELECT 拒絕，以及 malformed RPC rollback。
+Python 單元測試使用真實統計檔／sanitized catalogue 進行完整 row 對照與原始 byte hash、保密欄位拒絕、asset URL／完成旗標、檔案權限、SQL 靜態 RLS／RPC 契約、mock HTTP 重試及 upsert 次序測試。本次另透過授權 Supabase 管理連線成功執行真實 migration／seed RPC，格式錯誤 RPC 被拒絕；公開金鑰讀取統計成功，私人目錄 SELECT、資料 INSERT 及匯入 RPC 實際返回權限拒絕。完整快照與題目原始列已逐值核對一致；authenticated 的限制依 migration grants／policies，未建立測試使用者或改動原有帳戶。

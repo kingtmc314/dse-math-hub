@@ -210,7 +210,12 @@ function githubPagesSpaFallback(): Plugin {
       if (!process.env.GITHUB_PAGES) return;
       const output = path.resolve(PROJECT_ROOT, "dist/public");
       const index = path.join(output, "index.html");
-      if (fs.existsSync(index)) fs.copyFileSync(index, path.join(output, "404.html"));
+      // Pages cannot execute the migrated APIs. Preserve every legacy deep link
+      // by redirecting to the stable Vercel production alias, including query/hash.
+      const target = "https://dse-math-hub-iota.vercel.app";
+      const redirect = `<!doctype html><html lang="zh-Hant"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>DSE Maths Hub 已遷移</title><script>const path=location.pathname.replace(/^\\/dse-math-hub(?=\\/|$)/,"")||"/";const target=new URL(path,${JSON.stringify(target)});target.search=location.search;target.hash=location.hash;location.replace(target.href);</script></head><body><p>DSE Maths Hub 已遷移至 Vercel。<a href="${target}">前往網站 / Open the website</a></p></body></html>`;
+      fs.writeFileSync(index, redirect);
+      fs.writeFileSync(path.join(output, "404.html"), redirect);
     },
   };
 }
