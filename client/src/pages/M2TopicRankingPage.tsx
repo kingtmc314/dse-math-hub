@@ -2,7 +2,7 @@ import { useLanguage } from "@/contexts/LanguageContext";
 import { useState, useMemo } from "react";
 import { motion } from "framer-motion";
 import { TrendingDown, ArrowUpDown } from "lucide-react";
-import dseData from "@/data/dseData.json";
+import { useDseData } from "@/contexts/DseDataContext";
 import { getTopicDisplayName, getTopicSortKey } from "@/data/topicTranslations";
 import { matchM2Questions } from "@/lib/topicMatcher";
 import PerformanceBar from "@/components/PerformanceBar";
@@ -15,6 +15,7 @@ interface TopicStat {
 }
 
 export default function M2TopicRankingPage() {
+  const { data: dseData } = useDseData();
   const { lang } = useLanguage();
   const [sortBy, setSortBy] = useState<"difficulty" | "frequency" | "name">("difficulty");
 
@@ -57,7 +58,7 @@ export default function M2TopicRankingPage() {
     }
 
     return stats;
-  }, [sortBy]);
+  }, [sortBy, dseData]);
 
   return (
     <div className="py-8 md:py-12">

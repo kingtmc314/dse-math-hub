@@ -215,7 +215,10 @@ function githubPagesSpaFallback(): Plugin {
   };
 }
 
-const plugins = [react(), tailwindcss(), jsxLocPlugin(), vitePluginManusRuntime(), vitePluginManusDebugCollector(), vitePluginStorageProxy(), githubPagesSpaFallback()];
+// Vercel production output is independent of the Manus development environment.
+const plugins = [react(), tailwindcss(), githubPagesSpaFallback(),
+  ...(process.env.NODE_ENV === "production" ? [] :
+    [jsxLocPlugin(), vitePluginManusRuntime(), vitePluginManusDebugCollector(), vitePluginStorageProxy()])];
 
 export default defineConfig({
   base: process.env.GITHUB_PAGES ? '/dse-math-hub/' : '/',

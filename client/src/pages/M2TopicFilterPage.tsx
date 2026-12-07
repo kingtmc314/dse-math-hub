@@ -1,9 +1,9 @@
 import { useLanguage } from "@/contexts/LanguageContext";
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Search, BookOpen, ChevronDown, ChevronUp } from "lucide-react";
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from "recharts";
-import dseData from "@/data/dseData.json";
+import { useDseData } from "@/contexts/DseDataContext";
 import { getTopicDisplayName, getTopicSortKey } from "@/data/topicTranslations";
 import { matchM2Questions } from "@/lib/topicMatcher";
 import PerformanceBar from "@/components/PerformanceBar";
@@ -16,6 +16,7 @@ interface QuestionResult {
 }
 
 export default function M2TopicFilterPage() {
+  const { data: dseData } = useDseData();
   const { lang } = useLanguage();
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedTopic, setSelectedTopic] = useState<string | null>(null);
@@ -31,7 +32,11 @@ export default function M2TopicFilterPage() {
       }
     }
     return Array.from(topics).sort((a, b) => getTopicSortKey(a) - getTopicSortKey(b));
-  }, []);
+  }, [dseData]);
+
+  useEffect(() => {
+    if (selectedTopic && !allTopics.includes(selectedTopic)) setSelectedTopic(null);
+  }, [allTopics, selectedTopic]);
 
   const filteredTopics = useMemo(() => {
     if (!searchQuery) return allTopics;
@@ -41,7 +46,7 @@ export default function M2TopicFilterPage() {
       getTopicDisplayName(t, "zh").toLowerCase().includes(q) ||
       getTopicDisplayName(t, "en").toLowerCase().includes(q)
     );
-  }, [allTopics, searchQuery]);
+  }, [allTopics, searchQuery, dseData]);
 
   const questionResults = useMemo(() => {
     if (!selectedTopic) return [];
@@ -69,7 +74,7 @@ export default function M2TopicFilterPage() {
     });
 
     return results;
-  }, [selectedTopic]);
+  }, [selectedTopic, dseData]);
 
   const groupedResults = useMemo(() => {
     const groups: Record<string, QuestionResult[]> = {};
@@ -78,7 +83,7 @@ export default function M2TopicFilterPage() {
       groups[r.year].push(r);
     }
     return groups;
-  }, [questionResults]);
+  }, [questionResults, dseData]);
 
   const trendChartData = useMemo(() => {
     const yearAvgs: { year: string; avg: number }[] = [];
@@ -88,7 +93,7 @@ export default function M2TopicFilterPage() {
     }
     yearAvgs.sort((a, b) => Number(a.year) - Number(b.year));
     return yearAvgs;
-  }, [groupedResults]);
+  }, [groupedResults, dseData]);
 
   const toggleGroup = (year: string) => {
     setExpandedGroups(prev => {
@@ -99,9 +104,9 @@ export default function M2TopicFilterPage() {
     });
   };
 
-  useMemo(() => {
+  useEffect(() => {
     setExpandedGroups(new Set(Object.keys(groupedResults)));
-  }, [selectedTopic]);
+  }, [groupedResults]);
 
   const totalQuestions = questionResults.length;
   const avgPerformance = totalQuestions > 0

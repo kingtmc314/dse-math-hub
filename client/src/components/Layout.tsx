@@ -1,10 +1,11 @@
 import { Link, useLocation } from "wouter";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { Menu, X, Globe, ChevronDown } from "lucide-react";
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect, useMemo } from "react";
 import { motion, AnimatePresence } from "framer-motion";
+import { useDseData, getDseYears } from "@/contexts/DseDataContext";
 
-const LOGO_URL = "https://d2xsxph8kpxj0f.cloudfront.net/310519663664977018/Dqf2nGr5sD7rkq2cUcVNo3/logo-TfMbb9kmBDGf6TMYWiJpRf.webp";
+const LOGO_URL = "https://github.com/kingtmc314/dse-math-hub/releases/download/site-assets-2026-12-07/logo.webp";
 
 interface NavGroup {
   label: string;
@@ -88,6 +89,12 @@ function DesktopDropdown({ group, isActive }: { group: NavGroup; isActive: (path
 
 export default function Layout({ children }: { children: React.ReactNode }) {
   const { lang, setLang, t } = useLanguage();
+  const { data, status, lastSyncedAt } = useDseData();
+  const years = useMemo(() => Array.from(new Set([
+    ...getDseYears(data, "paper1"),
+    ...getDseYears(data, "paper2"),
+    ...getDseYears(data, "m2"),
+  ])).sort(), [data]);
   const [location] = useLocation();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [expandedMobileGroup, setExpandedMobileGroup] = useState<string | null>(null);
@@ -248,7 +255,14 @@ export default function Layout({ children }: { children: React.ReactNode }) {
         <div className="container text-center text-sm text-muted-foreground">
           <p className="font-display font-medium text-foreground/70 mb-1">DSE Maths Hub</p>
           <p>{lang === "zh" ? "數據來源：HKEAA 考評局歷屆試題報告" : "Data Source: HKEAA Examination Reports"}</p>
-          <p className="mt-1 text-xs opacity-70">2012 – 2026 | {lang === "zh" ? "必修卷一、卷二及 M2" : "Compulsory Paper 1, Paper 2 & M2"}</p>
+          <p className="mt-1 text-xs opacity-70">{years.length ? `${years[0]} – ${years[years.length - 1]}` : "—"} | {lang === "zh" ? "必修卷一、卷二及 M2" : "Compulsory Paper 1, Paper 2 & M2"}</p>
+          {(status === "fallback" || status === "stale") && (
+            <p className="mt-2 text-xs opacity-70" role="status" title={lastSyncedAt || undefined}>
+              {status === "fallback"
+                ? (lang === "zh" ? "統計暫用內置快照；連線恢復後會自動更新。" : "Statistics use the bundled snapshot; updates resume when connected.")
+                : (lang === "zh" ? "統計更新暫未成功；保留上次同步資料。" : "Statistics refresh unavailable; showing the last synced data.")}
+            </p>
+          )}
         </div>
       </footer>
     </div>

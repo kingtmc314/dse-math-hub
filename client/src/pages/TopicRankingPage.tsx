@@ -2,7 +2,7 @@ import { useLanguage } from "@/contexts/LanguageContext";
 import { useState, useMemo } from "react";
 import { motion } from "framer-motion";
 import { BarChart3, TrendingDown, TrendingUp, AlertTriangle, CheckCircle, ChevronDown, ChevronUp } from "lucide-react";
-import dseData from "@/data/dseData.json";
+import { useDseData } from "@/contexts/DseDataContext";
 import { getTopicDisplayName } from "@/data/topicTranslations";
 import { Link } from "wouter";
 
@@ -17,6 +17,7 @@ interface TopicStats {
 }
 
 export default function TopicRankingPage() {
+  const { data: dseData } = useDseData();
   const { t, lang } = useLanguage();
   const [sortOrder, setSortOrder] = useState<"asc" | "desc">("asc"); // asc = hardest first
   const [filterCategory, setFilterCategory] = useState<"all" | "J" | "S" | "M2">("all");
@@ -131,7 +132,7 @@ export default function TopicRankingPage() {
     }
 
     return results;
-  }, []);
+  }, [dseData]);
 
   // Filter and sort
   const sortedTopics = useMemo(() => {
@@ -142,7 +143,7 @@ export default function TopicRankingPage() {
     return [...filtered].sort((a, b) => {
       return sortOrder === "asc" ? a.avgScore - b.avgScore : b.avgScore - a.avgScore;
     });
-  }, [topicStats, sortOrder, filterCategory]);
+  }, [topicStats, sortOrder, filterCategory, dseData]);
 
   // Stats summary
   const summary = useMemo(() => {
@@ -153,7 +154,7 @@ export default function TopicRankingPage() {
       easiest: sorted[sorted.length - 1],
       avgAll: Math.round(sorted.reduce((a, b) => a + b.avgScore, 0) / sorted.length * 10) / 10,
     };
-  }, [sortedTopics]);
+  }, [sortedTopics, dseData]);
 
   const getDifficultyColor = (score: number) => {
     if (score < 40) return "text-red-600 bg-red-50 border-red-200";

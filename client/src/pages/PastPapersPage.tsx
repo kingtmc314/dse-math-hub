@@ -25,7 +25,7 @@ import {
   type PaperDocument,
   type PaperKind,
 } from "@/lib/pastPaperVault";
-import dseData from "@/data/dseData.json";
+import { useDseData, type DseData } from "@/contexts/DseDataContext";
 
 type AnalysisPaper = "paper1" | "paper2" | "m2";
 type ScoreRow = {
@@ -39,10 +39,6 @@ type ScoreRow = {
   C?: number;
   D?: number;
 };
-const data = dseData as unknown as Record<
-  AnalysisPaper,
-  Record<string, ScoreRow[]>
->;
 const kindNames: Record<PaperKind, [string, string]> = {
   paper1: ["卷一試題", "Paper 1"],
   paper2: ["卷二試題", "Paper 2"],
@@ -115,8 +111,8 @@ function savedDocumentCards(documents: PaperDocument[]): DocumentCard[] {
   }
   return Array.from(cards.values());
 }
-function scores(paper: AnalysisPaper, year: string) {
-  const rows = data[paper]?.[year] || [];
+function scores(data: DseData, paper: AnalysisPaper, year: string) {
+  const rows: ScoreRow[] = data[paper]?.[year] || [];
   // Retain leaf subparts only if a dataset also contains an aggregate question row.
   return rows
     .filter(
@@ -150,12 +146,13 @@ function PerformancePanel({
   subject: string;
   initialPaper?: AnalysisPaper;
 }) {
+  const { data } = useDseData();
   const { lang } = useLanguage();
   const zh = lang === "zh";
   const [paper, setPaper] = useState<AnalysisPaper>(
     initialPaper || (subject === "m2" ? "m2" : "paper1")
   );
-  const rows = scores(paper, year),
+  const rows = scores(data, paper, year),
     valid = rows.filter(row => row.rate !== null);
   const average = valid.length
     ? valid.reduce((sum, row) => sum + row.rate!, 0) / valid.length

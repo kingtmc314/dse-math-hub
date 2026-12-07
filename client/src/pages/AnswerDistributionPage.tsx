@@ -8,15 +8,14 @@ import { useLanguage } from "@/contexts/LanguageContext";
 import { useMemo, useState } from "react";
 import { motion } from "framer-motion";
 import { BarChart3, Table2, TrendingUp } from "lucide-react";
-import dseData from "@/data/dseData.json";
+import { useDseData, getDseYears } from "@/contexts/DseDataContext";
 
-const paper2 = dseData.paper2 as Record<string, Array<{ q: number; ans: string; A: number; B: number; C: number; D: number }>>;
-const YEARS = Object.keys(paper2).sort((a, b) => Number(a) - Number(b));
 const OPTIONS: Array<"A" | "B" | "C" | "D"> = ["A", "B", "C", "D"];
 
 type SectionType = "total" | "secA" | "secB";
 
-function computeDistribution(section: SectionType) {
+function computeDistribution(section: SectionType, paper2: ReturnType<typeof useDseData>["data"]["paper2"]) {
+  const YEARS = Object.keys(paper2).sort((a, b) => Number(a) - Number(b));
   const result: Record<string, Record<string, number>> = {};
   for (const year of YEARS) {
     const questions = paper2[year];
@@ -46,6 +45,7 @@ const OPTION_COLORS: Record<string, { bg: string; text: string; border: string }
 
 function DistributionTable({ data, sectionLabel, expectedTotal }: { data: Record<string, Record<string, number>>; sectionLabel: string; expectedTotal: number }) {
   const { lang } = useLanguage();
+  const YEARS = Object.keys(data).sort((a, b) => Number(a) - Number(b));
 
   return (
     <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
@@ -96,12 +96,14 @@ function DistributionTable({ data, sectionLabel, expectedTotal }: { data: Record
 }
 
 export default function AnswerDistributionPage() {
+  const { data: dseData } = useDseData();
   const { lang } = useLanguage();
   const [activeTab, setActiveTab] = useState<SectionType>("total");
+  const YEARS = useMemo(() => getDseYears(dseData, "paper2"), [dseData]);
 
-  const totalDist = useMemo(() => computeDistribution("total"), []);
-  const secADist = useMemo(() => computeDistribution("secA"), []);
-  const secBDist = useMemo(() => computeDistribution("secB"), []);
+  const totalDist = useMemo(() => computeDistribution("total", dseData.paper2), [dseData]);
+  const secADist = useMemo(() => computeDistribution("secA", dseData.paper2), [dseData]);
+  const secBDist = useMemo(() => computeDistribution("secB", dseData.paper2), [dseData]);
 
   const tabs: Array<{ key: SectionType; label: string; labelEn: string }> = [
     { key: "total", label: "全卷 (Q1-45)", labelEn: "Total (Q1-45)" },
@@ -121,10 +123,10 @@ export default function AnswerDistributionPage() {
       }
     }
     for (const opt of OPTIONS) {
-      avgCounts[opt] = Math.round((avgCounts[opt] / YEARS.length) * 10) / 10;
+      avgCounts[opt] = Math.round((avgCounts[opt] / (YEARS.length || 1)) * 10) / 10;
     }
     return avgCounts;
-  }, [activeData]);
+  }, [activeData, dseData]);
 
   return (
     <div className="min-h-screen bg-gradient-to-b from-slate-50 to-white">

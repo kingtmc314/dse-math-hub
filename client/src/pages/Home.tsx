@@ -2,9 +2,10 @@ import { useLanguage } from "@/contexts/LanguageContext";
 import { Link } from "wouter";
 import { motion } from "framer-motion";
 import { FileText, CheckSquare, Calculator, ArrowRight } from "lucide-react";
+import { useDseData, type AnalysisPaper } from "@/contexts/DseDataContext";
 
-const HERO_BG = "https://d2xsxph8kpxj0f.cloudfront.net/310519663664977018/Dqf2nGr5sD7rkq2cUcVNo3/hero-bg-QPj2dG3xVvkYNEUeo5Sa2A.webp";
-const STATS_IMG = "https://d2xsxph8kpxj0f.cloudfront.net/310519663664977018/Dqf2nGr5sD7rkq2cUcVNo3/stats-illustration-STuAWmwJAoVEvqSqnhRCp3.webp";
+const HERO_BG = "https://github.com/kingtmc314/dse-math-hub/releases/download/site-assets-2026-12-07/hero-bg.webp";
+const STATS_IMG = "https://github.com/kingtmc314/dse-math-hub/releases/download/site-assets-2026-12-07/stats-illustration.webp";
 
 const stagger = {
   animate: { transition: { staggerChildren: 0.06 } },
@@ -17,6 +18,11 @@ const fadeUp = {
 
 export default function Home() {
   const { t, lang } = useLanguage();
+  const { data } = useDseData();
+  const questionCount = (paper: AnalysisPaper) => Object.values(data[paper]).reduce((sum, rows) => sum + rows.length, 0);
+  const yearCount = (paper: AnalysisPaper) => Object.keys(data[paper]).length;
+  const totalQuestions = (["paper1", "paper2", "m2"] as const).reduce((sum, paper) => sum + questionCount(paper), 0);
+  const coveredYears = new Set([...Object.keys(data.paper1), ...Object.keys(data.paper2), ...Object.keys(data.m2)]).size;
 
   const papers = [
     {
@@ -27,8 +33,8 @@ export default function Home() {
       color: "from-sky-500 to-cyan-500",
       bgColor: "bg-sky-50",
       iconColor: "text-sky-600",
-      stats: "15 年 · 594 題",
-      statsEn: "15 Years · 594 Questions",
+      stats: `${yearCount("paper1")} 年 · ${questionCount("paper1")} 題`,
+      statsEn: `${yearCount("paper1")} Years · ${questionCount("paper1")} Questions`,
     },
     {
       path: "/paper2",
@@ -38,8 +44,8 @@ export default function Home() {
       color: "from-orange-500 to-amber-500",
       bgColor: "bg-orange-50",
       iconColor: "text-orange-600",
-      stats: "15 年 · 675 題",
-      statsEn: "15 Years · 675 Questions",
+      stats: `${yearCount("paper2")} 年 · ${questionCount("paper2")} 題`,
+      statsEn: `${yearCount("paper2")} Years · ${questionCount("paper2")} Questions`,
     },
     {
       path: "/m2",
@@ -49,8 +55,8 @@ export default function Home() {
       color: "from-violet-500 to-purple-500",
       bgColor: "bg-violet-50",
       iconColor: "text-violet-600",
-      stats: "15 年 · 507 題",
-      statsEn: "15 Years · 507 Questions",
+      stats: `${yearCount("m2")} 年 · ${questionCount("m2")} 題`,
+      statsEn: `${yearCount("m2")} Years · ${questionCount("m2")} Questions`,
     },
   ];
 
@@ -156,8 +162,8 @@ export default function Home() {
         <div className="container">
           <div className="grid grid-cols-2 md:grid-cols-4 gap-6 text-center">
             {[
-              { value: "15", label: { zh: "年份涵蓋", en: "Years Covered" } },
-              { value: "1,776", label: { zh: "題目總數", en: "Total Questions" } },
+              { value: String(coveredYears), label: { zh: "年份涵蓋", en: "Years Covered" } },
+              { value: totalQuestions.toLocaleString("en-US"), label: { zh: "題目總數", en: "Total Questions" } },
               { value: "3", label: { zh: "考卷類型", en: "Paper Types" } },
               { value: "100%", label: { zh: "數據覆蓋率", en: "Data Coverage" } },
             ].map((stat) => (

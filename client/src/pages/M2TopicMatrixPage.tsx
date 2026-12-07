@@ -2,17 +2,14 @@ import { useLanguage } from "@/contexts/LanguageContext";
 import { useMemo, useRef } from "react";
 import { motion } from "framer-motion";
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import dseData from "@/data/dseData.json";
+import { useDseData, getDseYears } from "@/contexts/DseDataContext";
 import { getTopicDisplayName, getTopicSortKey } from "@/data/topicTranslations";
 
-const YEARS = [
-  "2012", "2013", "2014", "2015", "2016", "2017", "2018",
-  "2019", "2020", "2021", "2022", "2023", "2024", "2025", "2026"
-];
-
 export default function M2TopicMatrixPage() {
+  const { data: dseData } = useDseData();
   const { lang } = useLanguage();
   const tableRef = useRef<HTMLDivElement>(null);
+  const YEARS = useMemo(() => getDseYears(dseData, "m2"), [dseData]);
 
   const m2Topics = (dseData as any).m2_topics as Record<string, Array<{ topic: string; questions: string }>> || {};
 
@@ -45,7 +42,7 @@ export default function M2TopicMatrixPage() {
     }
 
     return { sortedTopics, matrix };
-  }, []);
+  }, [dseData]);
 
   const topicFrequency = useMemo(() => {
     const freq: Record<string, number> = {};
@@ -53,7 +50,7 @@ export default function M2TopicMatrixPage() {
       freq[topic] = YEARS.filter(y => matrixData.matrix[topic][y]).length;
     }
     return freq;
-  }, [matrixData]);
+  }, [matrixData, dseData]);
 
   const scrollTable = (direction: "left" | "right") => {
     if (tableRef.current) {
@@ -169,7 +166,7 @@ export default function M2TopicMatrixPage() {
           </div>
           <div className="bg-white rounded-lg border border-gray-200 p-3">
             <p className="text-[10px] text-muted-foreground uppercase tracking-wider mb-1">{lang === "zh" ? "年份跨度" : "Year Span"}</p>
-            <p className="text-xl font-bold text-gray-900">2012–2026</p>
+            <p className="text-xl font-bold text-gray-900">{YEARS.length ? `${YEARS[0]}–${YEARS[YEARS.length - 1]}` : "—"}</p>
           </div>
           <div className="bg-white rounded-lg border border-gray-200 p-3">
             <p className="text-[10px] text-muted-foreground uppercase tracking-wider mb-1">{lang === "zh" ? "每年必出" : "Every Year"}</p>

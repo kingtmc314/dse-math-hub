@@ -1,26 +1,26 @@
 import { useLanguage } from "@/contexts/LanguageContext";
 import { useParams } from "wouter";
-import { useState, useMemo } from "react";
+import { useMemo } from "react";
 import { motion } from "framer-motion";
 import { TrendingUp, TrendingDown } from "lucide-react";
-import dseData from "@/data/dseData.json";
+import { useDseData, useDseYear } from "@/contexts/DseDataContext";
 import YearSelector from "@/components/YearSelector";
 import PerformanceBar from "@/components/PerformanceBar";
 import TopicBadge from "@/components/TopicBadge";
 
 export default function Paper1Page() {
+  const { data: dseData } = useDseData();
   const { t, lang } = useLanguage();
   const params = useParams<{ year?: string }>();
-  const [selectedYear, setSelectedYear] = useState(params.year || "2026");
+  const { years, selectedYear, setSelectedYear } = useDseYear("paper1", params.year);
 
-  const years = useMemo(() => dseData.available_years.paper1, []);
   const yearData = useMemo(() => {
     return (dseData.paper1 as Record<string, Array<{ q: string; full: number; mean: number; pct: number }>>)[selectedYear] || [];
-  }, [selectedYear]);
+  }, [selectedYear, dseData]);
 
   const topics = useMemo(() => {
     return (dseData.paper1_topics as Record<string, Array<{ topic: string; questions: string }>>)[selectedYear] || [];
-  }, [selectedYear]);
+  }, [selectedYear, dseData]);
 
   // Stats
   const avgRate = yearData.length > 0

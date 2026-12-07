@@ -5,7 +5,7 @@
  */
 import { useMemo, useState } from "react";
 import { useLanguage } from "@/contexts/LanguageContext";
-import dseData from "@/data/dseData.json";
+import { useDseData } from "@/contexts/DseDataContext";
 
 interface Paper2Question {
   q: number;
@@ -17,13 +17,14 @@ interface Paper2Question {
 }
 
 export default function MCAnswerTablePage() {
+  const { data: dseData } = useDseData();
   const { lang } = useLanguage();
   const [highlightAnswer, setHighlightAnswer] = useState<string | null>(null);
   const [showSection, setShowSection] = useState<"all" | "secA" | "secB">("all");
 
   const years = useMemo(() => {
     return Object.keys(dseData.paper2).sort();
-  }, []);
+  }, [dseData]);
 
   // Build answer grid: questions[qNum][year] = answer
   const answerGrid = useMemo(() => {
@@ -36,14 +37,14 @@ export default function MCAnswerTablePage() {
       }
     }
     return grid;
-  }, [years]);
+  }, [years, dseData]);
 
   const questionNumbers = useMemo(() => {
     const nums = Object.keys(answerGrid).map(Number).sort((a, b) => a - b);
     if (showSection === "secA") return nums.filter(n => n <= 30);
     if (showSection === "secB") return nums.filter(n => n > 30);
     return nums;
-  }, [answerGrid, showSection]);
+  }, [answerGrid, showSection, dseData]);
 
   const getAnswerColor = (ans: string) => {
     const colors: Record<string, string> = {
@@ -70,8 +71,8 @@ export default function MCAnswerTablePage() {
           </h1>
           <p className="text-muted-foreground mt-1">
             {lang === "zh"
-              ? "2012-2026 年 Paper II 所有題目正確答案一覽"
-              : "All correct answers for Paper II questions from 2012-2026"}
+              ? `Paper II 所有題目正確答案一覽${years.length ? `（${years[0]}–${years[years.length - 1]} 年）` : ""}`
+              : `All correct answers for Paper II questions${years.length ? ` from ${years[0]}–${years[years.length - 1]}` : ""}`}
           </p>
         </div>
 

@@ -1,9 +1,9 @@
 import { useLanguage } from "@/contexts/LanguageContext";
 import { useParams } from "wouter";
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { TrendingUp, TrendingDown, CheckCircle2, ChevronDown } from "lucide-react";
-import dseData from "@/data/dseData.json";
+import { useDseData, useDseYear } from "@/contexts/DseDataContext";
 import solutionsData from "@/data/solutions.json";
 import YearSelector from "@/components/YearSelector";
 import TopicBadge from "@/components/TopicBadge";
@@ -19,19 +19,19 @@ interface Paper2Question {
 }
 
 export default function Paper2Page() {
+  const { data: dseData } = useDseData();
   const { t, lang } = useLanguage();
   const params = useParams<{ year?: string }>();
-  const [selectedYear, setSelectedYear] = useState(params.year || "2026");
+  const { years, selectedYear, setSelectedYear } = useDseYear("paper2", params.year);
   const [expandedQ, setExpandedQ] = useState<Set<number>>(new Set());
 
-  const years = useMemo(() => dseData.available_years.paper2, []);
   const yearData = useMemo(() => {
     return ((dseData.paper2 as Record<string, Paper2Question[]>)[selectedYear] || []);
-  }, [selectedYear]);
+  }, [selectedYear, dseData]);
 
   const topicMap = useMemo(() => {
     return (dseData.paper2_topics as Record<string, Record<string, string>>)[selectedYear] || {};
-  }, [selectedYear]);
+  }, [selectedYear, dseData]);
 
 
   // Get solutions for selected year
@@ -62,7 +62,7 @@ export default function Paper2Page() {
   };
 
   // Reset expanded when year changes
-  useMemo(() => {
+  useEffect(() => {
     setExpandedQ(new Set());
   }, [selectedYear]);
 

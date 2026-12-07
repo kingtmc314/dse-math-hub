@@ -5,39 +5,42 @@
  */
 
 import { useLanguage } from "@/contexts/LanguageContext";
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Search, CheckCircle2, XCircle, BarChart3 } from "lucide-react";
-import dseData from "@/data/dseData.json";
+import { useDseData, useDseYear } from "@/contexts/DseDataContext";
 import solutionData from "@/data/solutions.json";
 import TopicBadge from "@/components/TopicBadge";
 import { getTopicDisplayName } from "@/data/topicTranslations";
 import { SolutionBlock } from "@/components/LatexRenderer";
 
-const paper2 = dseData.paper2 as Record<string, Array<{ q: number; ans: string; A: number; B: number; C: number; D: number }>>;
-const paper2Topics = dseData.paper2_topics as Record<string, Record<string, string>>;
-
-const YEARS = Object.keys(paper2).sort((a, b) => Number(b) - Number(a));
-const QUESTIONS = Array.from({ length: 45 }, (_, i) => i + 1);
-
 export default function MCLookupPage() {
+  const { data: dseData } = useDseData();
   const { lang, t } = useLanguage();
-  const [selectedYear, setSelectedYear] = useState(YEARS[0]);
-  const [selectedQ, setSelectedQ] = useState(1);
+  const paper2 = dseData.paper2;
+  const paper2Topics = dseData.paper2_topics;
+  const { years, selectedYear, setSelectedYear } = useDseYear("paper2");
+  const YEARS = useMemo(() => years.slice().reverse(), [years]);
+  const [questionChoice, setSelectedQ] = useState(1);
+  const QUESTIONS = useMemo(() => (paper2[selectedYear] || []).map(q => q.q).sort((a, b) => a - b), [dseData, selectedYear]);
+  const selectedQ = QUESTIONS.includes(questionChoice) ? questionChoice : (QUESTIONS[0] || 1);
+  useEffect(() => {
+    if (questionChoice !== selectedQ) setSelectedQ(selectedQ);
+  }, [questionChoice, selectedQ]);
 
   // Get question data
   const questionData = useMemo(() => {
     const yearData = paper2[selectedYear];
     if (!yearData) return null;
     return yearData.find(q => q.q === selectedQ) || null;
-  }, [selectedYear, selectedQ]);
+  }, [selectedYear, selectedQ, dseData]);
 
   // Get topic for this question (new flat format: {q: topic_name})
   const questionTopic = useMemo(() => {
     const topicsForYear = paper2Topics[selectedYear];
     if (!topicsForYear) return null;
     return topicsForYear[String(selectedQ)] || null;
-  }, [selectedYear, selectedQ]);
+  }, [selectedYear, selectedQ, dseData]);
 
 
   // Get solution data for this question
@@ -92,6 +95,7 @@ export default function MCLookupPage() {
               </label>
               <select
                 value={selectedYear}
+                disabled={!YEARS.length}
                 onChange={(e) => setSelectedYear(e.target.value)}
                 className="w-full px-4 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-slate-800 font-medium text-lg focus:outline-none focus:ring-2 focus:ring-sky-400 focus:border-transparent transition-all cursor-pointer"
               >
@@ -108,6 +112,7 @@ export default function MCLookupPage() {
               </label>
               <select
                 value={selectedQ}
+                disabled={!QUESTIONS.length}
                 onChange={(e) => setSelectedQ(Number(e.target.value))}
                 className="w-full px-4 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-slate-800 font-medium text-lg focus:outline-none focus:ring-2 focus:ring-sky-400 focus:border-transparent transition-all cursor-pointer"
               >

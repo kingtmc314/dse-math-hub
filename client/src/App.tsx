@@ -5,6 +5,7 @@ import { Route, Switch, Router as WouterRouter } from "wouter";
 import ErrorBoundary from "./components/ErrorBoundary";
 import { ThemeProvider } from "./contexts/ThemeContext";
 import { LanguageProvider } from "./contexts/LanguageContext";
+import { DseDataProvider } from "./contexts/DseDataContext";
 import Home from "./pages/Home";
 import Paper1Page from "./pages/Paper1Page";
 import Paper2Page from "./pages/Paper2Page";
@@ -54,12 +55,14 @@ function App() {
       <ThemeProvider defaultTheme="light">
         <LanguageProvider>
           <TooltipProvider>
-            <WouterRouter base={base}>
-              <Toaster />
-              <Layout>
-                <AppRouter />
-              </Layout>
-            </WouterRouter>
+            <DseDataProvider>
+              <WouterRouter base={base}>
+                <Toaster />
+                <Layout>
+                  <AppRouter />
+                </Layout>
+              </WouterRouter>
+            </DseDataProvider>
           </TooltipProvider>
         </LanguageProvider>
       </ThemeProvider>

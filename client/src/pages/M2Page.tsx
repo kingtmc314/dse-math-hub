@@ -1,9 +1,9 @@
 import { useLanguage } from "@/contexts/LanguageContext";
 import { useParams } from "wouter";
-import { useState, useMemo } from "react";
+import { useMemo } from "react";
 import { motion } from "framer-motion";
 import { TrendingUp, TrendingDown, FileText } from "lucide-react";
-import dseData from "@/data/dseData.json";
+import { useDseData, useDseYear } from "@/contexts/DseDataContext";
 import YearSelector from "@/components/YearSelector";
 import PerformanceBar from "@/components/PerformanceBar";
 import TopicBadge from "@/components/TopicBadge";
@@ -22,14 +22,14 @@ interface M2TopicEntry {
 }
 
 export default function M2Page() {
+  const { data: dseData } = useDseData();
   const { t, lang } = useLanguage();
   const params = useParams<{ year?: string }>();
-  const [selectedYear, setSelectedYear] = useState(params.year || "2026");
+  const { years, selectedYear, setSelectedYear } = useDseYear("m2", params.year);
 
-  const years = useMemo(() => dseData.available_years.m2, []);
   const yearData = useMemo(() => {
     return ((dseData.m2 as Record<string, M2Question[]>)[selectedYear] || []);
-  }, [selectedYear]);
+  }, [selectedYear, dseData]);
 
   // Get topic mapping for this year
   const topicMapping = useMemo(() => {
@@ -80,7 +80,7 @@ export default function M2Page() {
     parseEntries(normalEntries, false);
     parseEntries(outEntries, true);
     return qToTopic;
-  }, [selectedYear]);
+  }, [selectedYear, dseData]);
 
   // Find topic for a question
   const getTopicForQuestion = (q: string): string | undefined => {

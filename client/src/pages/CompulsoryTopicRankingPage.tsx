@@ -4,7 +4,7 @@ import { useLanguage } from "@/contexts/LanguageContext";
 import { useState, useMemo } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { TrendingDown, ArrowUpDown, ChevronDown, ChevronUp, Calendar } from "lucide-react";
-import dseData from "@/data/dseData.json";
+import { useDseData } from "@/contexts/DseDataContext";
 import { matchPaper1Questions } from "@/lib/topicMatcher";
 import { CURRICULUM_TOPICS, CurriculumTopic, topicMatchesCurriculum } from "@/data/curriculumTopics";
 import PerformanceBar from "@/components/PerformanceBar";
@@ -29,6 +29,7 @@ interface CurriculumTopicStat {
 }
 
 export default function CompulsoryTopicRankingPage() {
+  const { data: dseData } = useDseData();
   const { lang } = useLanguage();
   const [sortBy, setSortBy] = useState<"difficulty" | "frequency" | "name">("difficulty");
   const [paperFilter, setPaperFilter] = useState<"all" | "paper1" | "paper2">("all");
@@ -124,7 +125,7 @@ export default function CompulsoryTopicRankingPage() {
     }
 
     return stats;
-  }, [paperFilter, sortBy]);
+  }, [paperFilter, sortBy, dseData]);
 
   const toggleTopic = (id: number) => {
     setExpandedTopics(prev => {

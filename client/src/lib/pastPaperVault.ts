@@ -1,4 +1,27 @@
-import config from "@/data/pastPaperVault.json";
+import fallbackConfig from "@/data/pastPaperVault.json";
+
+type VaultConfig = typeof fallbackConfig;
+
+async function loadVaultConfig(signal?: AbortSignal): Promise<VaultConfig> {
+  const base = (import.meta.env.VITE_HUB_API_BASE_URL || "").replace(/\/+$/, "");
+  try {
+    const response = await fetch(`${base}/api/vault-config`, {
+      signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(10000)]) : AbortSignal.timeout(10000),
+      cache: "no-store",
+    });
+    if (!response.ok) return fallbackConfig;
+    const config = await response.json() as VaultConfig;
+    if (typeof config.salt !== "string" || config.iterations !== 600000
+      || typeof config.catalogIv !== "string" || typeof config.catalogUrl !== "string"
+      || !/^\/api\/cipher\?asset=catalogue-[a-f0-9]{64}\.bin$/.test(config.catalogUrl)) {
+      return fallbackConfig;
+    }
+    return config;
+  } catch (error) {
+    if (signal?.aborted) throw error;
+    return fallbackConfig;
+  }
+}
 
 export type PaperKind =
   | "paper1"
@@ -60,8 +83,10 @@ function bytes(value: string): Uint8Array {
   return Uint8Array.from(atob(value), ch => ch.charCodeAt(0));
 }
 async function getCiphertext(url: string, signal?: AbortSignal) {
-  // An absolute encrypted asset host also works when this app is built for GitHub Pages.
-  const response = await fetch(url, { signal, cache: "no-store" });
+  const base = (import.meta.env.VITE_HUB_API_BASE_URL || "").replace(/\/+$/, "");
+  // Vercel streams allowlisted GitHub ciphertext; legacy absolute URLs remain readable until cutover.
+  const target = url.startsWith("/api/") ? `${base}${url}` : url;
+  const response = await fetch(target, { signal, cache: "default" });
   if (!response.ok) throw new Error("asset-unavailable");
   return response.arrayBuffer();
 }
@@ -70,6 +95,7 @@ export async function unlockVault(
   signal?: AbortSignal
 ): Promise<{ key: CryptoKey; catalog: PaperCatalog }> {
   if (!globalThis.crypto?.subtle) throw new Error("secure-context-required");
+  const config = await loadVaultConfig(signal);
   const material = await crypto.subtle.importKey(
     "raw",
     new TextEncoder().encode(password),

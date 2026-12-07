@@ -1,9 +1,9 @@
 import { useLanguage } from "@/contexts/LanguageContext";
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Search, Filter, BookOpen, ChevronDown, TrendingUp } from "lucide-react";
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend } from "recharts";
-import dseData from "@/data/dseData.json";
+import { useDseData } from "@/contexts/DseDataContext";
 import { getTopicDisplayName, getTopicSortKey } from "@/data/topicTranslations";
 import PerformanceBar from "@/components/PerformanceBar";
 import TopicBadge from "@/components/TopicBadge";
@@ -19,6 +19,7 @@ interface QuestionResult {
 }
 
 export default function TopicFilterPage() {
+  const { data: dseData } = useDseData();
   const { t, lang } = useLanguage();
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedTopic, setSelectedTopic] = useState<string | null>(null);
@@ -55,7 +56,11 @@ export default function TopicFilterPage() {
       // Then by numeric prefix
       return getTopicSortKey(a) - getTopicSortKey(b);
     });
-  }, []);
+  }, [dseData]);
+
+  useEffect(() => {
+    if (selectedTopic && !allTopics.includes(selectedTopic)) setSelectedTopic(null);
+  }, [allTopics, selectedTopic]);
 
   // Group topics by category (J = Junior, S = Senior, M2, Other)
   const topicGroups = useMemo(() => {
@@ -70,7 +75,7 @@ export default function TopicFilterPage() {
       else other.push(t);
     }
     return { junior, senior, m2, other };
-  }, [allTopics]);
+  }, [allTopics, dseData]);
 
   // Filter topics by search
   const filteredTopics = useMemo(() => {
@@ -80,7 +85,7 @@ export default function TopicFilterPage() {
       t.toLowerCase().includes(q) || 
       getTopicDisplayName(t, "zh").toLowerCase().includes(q)
     );
-  }, [allTopics, searchQuery]);
+  }, [allTopics, searchQuery, dseData]);
 
   // Build question results for selected topic
   const questionResults = useMemo(() => {
@@ -181,7 +186,7 @@ export default function TopicFilterPage() {
     });
 
     return results;
-  }, [selectedTopic, selectedPaper]);
+  }, [selectedTopic, selectedPaper, dseData]);
 
   // Group results by year
   const groupedResults = useMemo(() => {
@@ -191,7 +196,7 @@ export default function TopicFilterPage() {
       groups[r.year].push(r);
     }
     return groups;
-  }, [questionResults]);
+  }, [questionResults, dseData]);
 
   // Build trend chart data: average performance per year
   const trendChartData = useMemo(() => {
@@ -203,7 +208,7 @@ export default function TopicFilterPage() {
     // Sort by year ascending for the chart
     yearAvgs.sort((a, b) => Number(a.year) - Number(b.year));
     return yearAvgs;
-  }, [groupedResults]);
+  }, [groupedResults, dseData]);
 
   const toggleGroup = (year: string) => {
     setExpandedGroups(prev => {
@@ -215,9 +220,9 @@ export default function TopicFilterPage() {
   };
 
   // Auto-expand all groups when topic changes
-  useMemo(() => {
+  useEffect(() => {
     setExpandedGroups(new Set(Object.keys(groupedResults)));
-  }, [selectedTopic, selectedPaper]);
+  }, [groupedResults]);
 
   return (
     <div className="py-8 md:py-12">

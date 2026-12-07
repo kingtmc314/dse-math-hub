@@ -1,14 +1,14 @@
 // Design: Clean academic style — teal/cyan palette, asymmetric left-sidebar layout
 // Chart: Recharts LineChart with P1/P2 separate lines, custom tooltip showing question list per year
 import { useLanguage } from "@/contexts/LanguageContext";
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Search, BookOpen, ChevronDown, ChevronUp, TrendingUp } from "lucide-react";
 import {
   LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip,
   ResponsiveContainer, Legend, ReferenceLine, Dot
 } from "recharts";
-import dseData from "@/data/dseData.json";
+import { useDseData } from "@/contexts/DseDataContext";
 import { matchPaper1Questions } from "@/lib/topicMatcher";
 import { CURRICULUM_TOPICS, CurriculumTopic, topicMatchesCurriculum } from "@/data/curriculumTopics";
 import PerformanceBar from "@/components/PerformanceBar";
@@ -77,6 +77,7 @@ function TrendTooltip({ active, payload, label, lang, groupedResults }: any) {
 }
 
 export default function CompulsoryTopicFilterPage() {
+  const { data: dseData } = useDseData();
   const { lang } = useLanguage();
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedCurriculum, setSelectedCurriculum] = useState<CurriculumTopic | null>(null);
@@ -159,7 +160,7 @@ export default function CompulsoryTopicFilterPage() {
     });
 
     return deduped;
-  }, [selectedCurriculum, selectedPaper]);
+  }, [selectedCurriculum, selectedPaper, dseData]);
 
   const groupedResults = useMemo(() => {
     const groups: Record<string, QuestionResult[]> = {};
@@ -168,7 +169,7 @@ export default function CompulsoryTopicFilterPage() {
       groups[r.year].push(r);
     }
     return groups;
-  }, [questionResults]);
+  }, [questionResults, dseData]);
 
   // Build trend chart data — separate P1 and P2 lines
   const trendChartData = useMemo(() => {
@@ -191,7 +192,7 @@ export default function CompulsoryTopicFilterPage() {
 
       return { year, p1avg, p2avg, total: yearData.length };
     }).filter(d => d.p1avg !== null || d.p2avg !== null);
-  }, [groupedResults]);
+  }, [groupedResults, dseData]);
 
   const toggleGroup = (year: string) => {
     setExpandedGroups(prev => {
@@ -202,9 +203,9 @@ export default function CompulsoryTopicFilterPage() {
     });
   };
 
-  useMemo(() => {
+  useEffect(() => {
     setExpandedGroups(new Set(Object.keys(groupedResults)));
-  }, [selectedCurriculum, selectedPaper]);
+  }, [groupedResults]);
 
   const totalQuestions = questionResults.length;
   const avgPerformance = totalQuestions > 0
@@ -224,7 +225,7 @@ export default function CompulsoryTopicFilterPage() {
     const recentAvg = recent.reduce((s, d) => s + ((d.p1avg ?? 0) + (d.p2avg ?? 0)) / (d.p1avg !== null && d.p2avg !== null ? 2 : 1), 0) / recent.length;
     const olderAvg = older.reduce((s, d) => s + ((d.p1avg ?? 0) + (d.p2avg ?? 0)) / (d.p1avg !== null && d.p2avg !== null ? 2 : 1), 0) / older.length;
     return recentAvg > olderAvg ? "easier" : recentAvg < olderAvg ? "harder" : "stable";
-  }, [trendChartData]);
+  }, [trendChartData, dseData]);
 
   return (
     <div className="py-8 md:py-12">
